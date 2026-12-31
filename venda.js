@@ -1,5 +1,5 @@
 /* Página de apresentação, para quem ainda não entrou. As telas (tela-*.webp) são do próprio app, com lojas de exemplo. */
-import { brl, ic, icWa, marca } from './util.js';
+import { brl, ic, marca, marcaNome } from './util.js';
 import { DEMO } from './dados.js';
 import { PLANOS, TESTE_DIAS, ADMIN_EMAIL } from './config.js';
 
@@ -15,7 +15,7 @@ export async function venda() {
   if (!document.querySelector('#v-css')) await new Promise((ok) => { const l = document.createElement('link'); l.id = 'v-css'; l.rel = 'stylesheet'; l.href = '/venda.css'; l.onload = l.onerror = ok; document.head.append(l); });
   const cta = DEMO ? 'Abrir demonstração' : 'Começar grátis', nota = DEMO ? 'Na demonstração, os dados ficam só neste navegador.' : `${TESTE_DIAS} dias grátis, sem cartão. Você entra com o Google.`, P = PLANOS.filter((p) => p.k !== 'm1');
   return `<div class="venda"><a class="pula" href="#v-conteudo">Ir para o conteúdo</a>
-<header class="v-topo"><div class="v-l"><span class="mk">${marca(40)}Pedido Fácil</span><nav aria-label="Seções"><a href="#v-telas">Telas</a><a href="#v-tudo">O que tem</a><a href="#v-preco">Preço</a><a href="#v-duvidas">Dúvidas</a></nav>${entrar('Entrar', 'sec p')}</div></header>
+<header class="v-topo"><div class="v-l"><span class="mk">${marca(42)}${marcaNome(29)}</span><nav aria-label="Seções"><a href="#v-telas">Telas</a><a href="#v-tudo">O que tem</a><a href="#v-preco">Preço</a><a href="#v-duvidas">Dúvidas</a></nav>${entrar('Entrar', 'sec p')}</div></header>
 <main id="v-conteudo">
 <section class="v-hero"><div class="v-l"><h1>Seu cardápio, seus pedidos e o <em>seu lucro.</em></h1><p class="v-lead">Sua loja recebe pedidos pelo link, com a sua cor e a sua logo. E você sabe quanto sobra de cada venda.</p><div class="v-cta">${entrar(cta)}<a class="btn sec" href="#v-telas">Ver as telas</a></div><p class="nota">${nota}</p>
 <div class="v-cena">${pc('hoje', 'Painel no computador: quanto sobrou hoje, vendas, custos e o que está acabando', 'fetchpriority="high"')}${cel('loja-lu', 'Loja Cozinha da Lu no celular, com banner e fotos das marmitas', 'fetchpriority="high"')}</div></div></section>

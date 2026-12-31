@@ -8,7 +8,7 @@ PROJETO = "cavy-pedido-facil"
 
 [[kv_namespaces]]
 binding = "KV"
-id = "COLOQUE_O_ID_DO_KV"
+id = "bfce2f99f3494f20b656c4994721e303"
 
 [triggers]
 crons = ["10 7 * * *"]   # 4h10 da manhã em Brasília
