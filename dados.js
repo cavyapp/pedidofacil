@@ -58,6 +58,19 @@ async function nuvem(painel) {
     it = (Array.isArray(it) ? it : []).slice(0, 60).map((l) => ({ id: String(l?.id || ''), nome: String(l?.nome || '').slice(0, 80), qtd: Math.max(1, Math.round(+l?.qtd || 1)), unit: +l?.unit || 0, obs: String(l?.obs || '').slice(0, 200), ops: (Array.isArray(l?.ops) ? l.ops : []).slice(0, 40).map((z) => ({ g: String(z?.g || ''), o: String(z?.o || ''), nome: String(z?.nome || '').slice(0, 60), preco: +z?.preco || 0 })) }));
     return { ...o, itens: it, id: x.id, criado: ms(o.criado) }; };
   const mem = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem(k)); localStorage.setItem(k, JSON.stringify(v)); } catch { /* sem memória no navegador */ } return null; };
+  // Um cadastro que ainda não existe chega primeiro como "vazio" da memória, e o Firestore não avisa quando o servidor confirma.
+  // Por isso escuta também os metadados e só repassa quando o conteúdo muda. Com `conhece`, aceita o vazio que o aparelho já tinha confirmado antes.
+  const ouve = (ref, f, erro, conhece) => {
+    let ok = false, ult, espera, solto = false;
+    const dar = (s) => { const v = s.exists() ? s.data() : null, j = JSON.stringify(v); if (solto || (ok && j === ult)) return; ok = true; ult = j; clearTimeout(espera); f(v); };
+    const un = F.onSnapshot(ref, { includeMetadataChanges: true }, (s) => {
+      if (s.exists() || !s.metadata.fromCache) return dar(s);
+      if (ok || espera) return;
+      espera = setTimeout(() => F.getDocFromServer(ref).then((x) => { if (!ok) dar(x); }).catch(() => {}), 2500);
+      if (conhece) F.getDocFromCache(ref).then((x) => { if (!ok) dar(x); }).catch(() => {});
+    }, erro);
+    return () => { solto = true; clearTimeout(espera); un(); };
+  };
   return {
     usuario(cb) { U.onAuthStateChanged(auth, (u) => cb(u ? { uid: u.uid, email: (u.email || '').toLowerCase(), nome: u.displayName || '', admin: u.emailVerified && (u.email || '').toLowerCase() === ADMIN_EMAIL } : null)); },
     entrar: () => U.signInWithPopup(auth, new U.GoogleAuthProvider()), sair: () => U.signOut(auth), token: () => auth.currentUser.getIdToken(),
@@ -68,11 +81,11 @@ async function nuvem(painel) {
       const o = { ...m }; if (o.ate) o.ate = F.Timestamp.fromMillis(o.ate); await F.updateDoc(d('assin', id), o);
       if ('bloq' in m) { const q = await F.getDocs(F.query(F.collection(db, 'lojas'), F.where('uid', '==', id), F.limit(3))); for (const x of q.docs) await F.updateDoc(x.ref, { on: !m.bloq }); }
     },
-    perfil: (f, erro) => F.onSnapshot(d('users', eu()), (s) => { if (s.exists() || !s.metadata.fromCache) f(s.exists() ? s.data() : null); }, erro || erroPad),
+    perfil: (f, erro) => ouve(d('users', eu()), f, erro || erroPad),
     async salvarPerfil(cfg) { await F.setDoc(d('users', eu()), { cfg: clone(cfg) }, { mergeFields: ['cfg'] }); },
     lista(c, f) {
       const ids = c === 'perdas' ? anos().map((a) => 'perdas-' + a) : [c], v = {};
-      const un = ids.map((k) => F.onSnapshot(d('users', eu(), 'dados', k), (s) => { if (!s.exists() && s.metadata.fromCache) return; v[k] = Object.values(s.data()?.m || {}); if (ids.every((x) => v[x])) f(ids.flatMap((x) => v[x])); }, erroPad));
+      const un = ids.map((k) => ouve(d('users', eu(), 'dados', k), (o) => { v[k] = Object.values(o?.m || {}); if (ids.every((x) => v[x])) f(ids.flatMap((x) => v[x])); }, erroPad, true));
       return () => un.forEach((x) => x());
     },
     async por(c, l) { l = [].concat(l); if (!l.length) return; await F.setDoc(d('users', eu(), 'dados', dataDe(c, l[0])), { m: Object.fromEntries(l.map((x) => [x.id, clone(x)])) }, { mergeFields: l.map((x) => CP('m', x.id)) }); },

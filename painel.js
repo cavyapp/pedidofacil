@@ -22,7 +22,8 @@ const tenta = async (f) => { try { return await f(); } catch (e) { falha(e); ret
 export function abrir(banco) { B = banco; tema(padrao()); eventos(); B.usuario(async (u) => { U = u; solta.forEach((f) => f()); solta = []; pronto = {}; novos = null; if (!u) { S.cfg = null; tema(padrao()); return entrada(); } await tenta(carrega); }); }
 async function entrada() { const { venda } = await import('./venda.js'), h = await venda(); if (!U) { $('#app').innerHTML = h; if (/^#v-/.test(location.hash)) $(location.hash)?.scrollIntoView(); } }
 async function carrega() {
-  $('#app').innerHTML = `<div class="centro">${marca(64)}<p class="sub">Abrindo sua loja…</p></div>`;
+  $('#app').innerHTML = `<div class="centro" id="abrindo">${marca(64)}<p class="sub">Abrindo sua loja…</p></div>`;
+  const demora = setTimeout(() => { const c = $('#abrindo'); if (c) c.insertAdjacentHTML('beforeend', '<p class="sub">Está demorando mais que o normal. Confira a internet.</p><button class="btn" data-a="recarrega">Tentar de novo</button>'); }, 12000); solta.push(() => clearTimeout(demora));
   AS = await B.assinatura(); if (!AS && U.admin) { await B.iniciarTeste(U); AS = await B.assinatura(); }
   if (!AS) return telaTeste();
   const chega = (c, v) => { S[c] = v; const novo = !pronto[c]; pronto[c] = 1; if (tudo()) { if (novo) partida(); else redesenha(); } };
@@ -433,6 +434,7 @@ const pega = (o, k) => k.split('.').reduce((a, x) => a?.[x], o), poe = (o, k, v)
 const paraTela = (t, o) => { const D = clone(o); const n = (v) => v ? qt(v).replace(/\./g, '') : ''; if (t === 'itens') { D.preco = din(D.preco); D.custo = din(D.custo); D.grupos = (D.grupos || []).map((g) => ({ ...g, ops: g.ops.map((x) => g.tam ? { ...x, preco: din((+o.preco || 0) + (+x.preco || 0)), fator: n(x.fator) } : { ...x, preco: din(x.preco), custo: din(x.custo) }) })); } if (t === 'insumos') { D.preco = din(D.preco); D.qtd = n(D.qtd); D.est = D.est == null ? '' : qt(D.est).replace(/\./g, ''); D.min = n(D.min); } if (t === 'receitas') { ['rende', 'tempo', 'quebra'].forEach((k) => { D[k] = n(D[k]); }); D.outros = din(D.outros); D.itens.forEach((x) => { x.q = n(x.q); }); } if (t === 'cupons') { D.v = n(D.v); D.min = din(D.min); } return D; };
 const AC = {
   entrar: () => B.entrar().catch((e) => { if (!/popup-closed|cancelled/.test(e.code || '')) aviso('Não foi possível entrar. Tente de novo.', 4000); }),
+  recarrega: () => location.reload(),
   sair: async () => { await desligaPush(); B.sair(); fecha(); }, teste: () => { if (!$('#aceite').checked) return aviso('Marque que você leu e aceita os termos.'); tenta(async () => { await B.iniciarTeste(U); await carrega(); }); },
   onb: criaLoja, ir, fecha, salvar: salvarG,
   pal: (i) => { [S.cfg.cor1, S.cfg.cor2] = PALETAS[i]; tema(S.cfg); if ($('#onb')) return $$('.pal').forEach((b, k) => b.classList.toggle('on', k === +i)); salvaCfg(); redesenha(); },
