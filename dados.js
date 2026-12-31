@@ -51,7 +51,8 @@ async function nuvem(painel) {
   const V = 'https://www.gstatic.com/firebasejs/10.12.2/';
   // quem só vai comprar não baixa a parte de login
   const [A, F, U] = await Promise.all([import(V + 'firebase-app.js'), import(V + 'firebase-firestore.js'), painel ? import(V + 'firebase-auth.js') : null]);
-  const app = A.initializeApp(FIREBASE), auth = U?.getAuth(app); let db;
+  // a loja tem a própria memória: se dividisse com o painel, uma aba sem login passaria a responder por ele e o banco negaria tudo
+  const app = painel ? A.initializeApp(FIREBASE) : A.initializeApp(FIREBASE, 'loja'), auth = U?.getAuth(app); let db;
   try { db = F.initializeFirestore(app, { localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }) }); } catch { db = F.getFirestore(app); }
   const d = (...p) => F.doc(db, ...p), eu = () => auth.currentUser.uid, ms = (t) => t?.toMillis ? t.toMillis() : +t || Date.now(), CP = (...p) => new F.FieldPath(...p);
   const erroPad = (e) => console.error(e), ped = (x) => { const o = x.data({ serverTimestamps: 'estimate' }); let it = o.itens; try { if (typeof it === 'string') it = JSON.parse(it); } catch { it = []; }

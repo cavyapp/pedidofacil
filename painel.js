@@ -19,15 +19,16 @@ const falha = (e) => { console.error(e); aviso(e.code === 'permission-denied' ? 
 const tenta = async (f) => { try { return await f(); } catch (e) { falha(e); return false; } };
 
 /* ---------- entrada ---------- */
-export function abrir(banco) { B = banco; tema(padrao()); eventos(); B.usuario(async (u) => { U = u; solta.forEach((f) => f()); solta = []; pronto = {}; novos = null; if (!u) { S.cfg = null; tema(padrao()); return entrada(); } await tenta(carrega); }); }
+export function abrir(banco) { B = banco; tema(padrao()); eventos(); B.usuario(async (u) => { U = u; solta.forEach((f) => f()); solta = []; pronto = {}; novos = null; if (!u) { S.cfg = null; tema(padrao()); return entrada(); } try { await carrega(); } catch (e) { console.error(e); naoAbriu(e); } }); }
+function naoAbriu(e) { const c = $('#abrindo'); if (!c || $('#denovo')) return; c.insertAdjacentHTML('beforeend', `<p class="sub" id="denovo">${e ? 'Não foi possível abrir agora.' : 'Está demorando mais que o normal.'} Confira a internet. Se o Pedido Fácil estiver aberto em outra aba, feche a outra.</p><button class="btn" data-a="recarrega">Tentar de novo</button>`); }
 async function entrada() { const { venda } = await import('./venda.js'), h = await venda(); if (!U) { $('#app').innerHTML = h; if (/^#v-/.test(location.hash)) $(location.hash)?.scrollIntoView(); } }
 async function carrega() {
   $('#app').innerHTML = `<div class="centro" id="abrindo">${marca(64)}<p class="sub">Abrindo sua loja…</p></div>`;
-  const demora = setTimeout(() => { const c = $('#abrindo'); if (c) c.insertAdjacentHTML('beforeend', '<p class="sub">Está demorando mais que o normal. Confira a internet.</p><button class="btn" data-a="recarrega">Tentar de novo</button>'); }, 12000); solta.push(() => clearTimeout(demora));
+  const demora = setTimeout(() => naoAbriu(), 12000); solta.push(() => clearTimeout(demora));
   AS = await B.assinatura(); if (!AS && U.admin) { await B.iniciarTeste(U); AS = await B.assinatura(); }
   if (!AS) return telaTeste();
   const chega = (c, v) => { S[c] = v; const novo = !pronto[c]; pronto[c] = 1; if (tudo()) { if (novo) partida(); else redesenha(); } };
-  solta.push(B.perfil((p) => { if (pronto.cfg && salvando) return; S.slug = p?.slug || ''; const c = junta(padrao(), p?.cfg || {}); if (p?.cfg?.entrega && !p.cfg.entrega.modo) c.entrega.modo = 'bairro'; S.cfg = c; tema(S.cfg); const n = !pronto.cfg; pronto.cfg = 1; if (tudo()) n ? partida() : redesenha(); }, falha));
+  solta.push(B.perfil((p) => { if (pronto.cfg && salvando) return; S.slug = p?.slug || ''; const c = junta(padrao(), p?.cfg || {}); if (p?.cfg?.entrega && !p.cfg.entrega.modo) c.entrega.modo = 'bairro'; S.cfg = c; tema(S.cfg); const n = !pronto.cfg; pronto.cfg = 1; if (tudo()) n ? partida() : redesenha(); }, (e) => { console.error(e); naoAbriu(e); }));
   COLS.forEach((c) => solta.push(B.lista(c, (v) => chega(c, v))));
   solta.push(B.abertos((v) => { avisaNovos(v); S.ab = v; juntaPed(); chega('pedidos', S.pedidos); }));
   S.hp = []; S.hde = ''; ouveDia();
