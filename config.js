@@ -23,5 +23,5 @@ export const PLANOS = [
 ];
 
 export const ADMIN_EMAIL = 'cavy.suporte@gmail.com';
-export const TESTE_DIAS = 7;   // se mudar aqui, mude também em firestore.rules
-export const VERSAO = '1';     // igual ao version.json; suba os dois a cada publicação
+export const TESTE_DIAS = 30;   // se mudar aqui, mude também em firestore.rules
+export const VERSAO = '2';     // igual ao version.json; suba os dois a cada publicação

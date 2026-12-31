@@ -14,6 +14,14 @@ Site estático, sem build. `/` é o painel do lojista e `/nome-da-loja` é a loj
 
 Publique o `worker.js` com o `wrangler.toml` (`npx wrangler deploy`) e cadastre os três segredos listados nele. No Mercado Pago, aponte o webhook para `https://SEU-WORKER/webhook`, com os eventos Pagamentos e Planos e assinaturas. Depois ponha o endereço do Worker em `PAGAMENTO_URL`, no `config.js`.
 
+## Entrega por distância
+
+O lojista marca a loja no mapa (`mapa-lib.js` é o Leaflet 1.9.4, licença BSD-2) e cria faixas de km e taxa. O cliente informa o CEP ou a localização; `lugar.js` consulta AwesomeAPI e BrasilAPI, gratuitas. O mapa usa o servidor público do OpenStreetMap, que é para uso leve: se houver muitas lojas, contrate um serviço de mapas e troque o endereço em `painel.js`.
+
+## Página de venda
+
+`venda.js` e `venda.css` são a apresentação para quem ainda não entrou. As imagens `tela-*.webp` são fotos do próprio app, com lojas de exemplo.
+
 ## Publicar uma mudança
 
 Suba o número em `config.js` (`VERSAO`), `version.json` e `sw.js` (`C`). Se mexer no `index.html`, copie para o `404.html`.

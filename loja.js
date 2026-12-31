@@ -1,6 +1,7 @@
 /* A loja que o cliente abre pelo link. */
 import { $, $$, esc, id, cent, brl, dig, wa, imgOk, tema, ic, icWa, marca, aviso, copiar, norm, clone, hash, dm, acesso, acessoForm, acessoClique, focaAcesso, modal } from './util.js';
-import { aberta, falta, unitario, totais, pixCopia, horasDoDia, diasEncomenda } from './calculo.js';
+import { porCep, porGps } from './lugar.js';
+import { porRaio, taxaRaio, aberta, falta, unitario, totais, pixCopia, horasDoDia, diasEncomenda } from './calculo.js';
 import qrcode from './qr.js';
 
 let B, L, slug, PREVIA = false, F = {}, sac = [], busca = '', D = null, passo = '', ped = null, st = null, gir = 0;
@@ -44,7 +45,7 @@ function desenha() {
 <div class="loja">${bn.length ? `<div class="banners" tabindex="0" aria-label="Destaques">${bn.map((b) => `<button class="banner ${b.foto ? 'cf' : ''}" data-l="${b.link ? 'item' : 'nada'}" data-i="${esc(b.link || '')}">${foto(b, 'bf')}<span class="bt"><b>${esc(b.titulo)}</b>${b.texto ? `<i>${esc(b.texto)}</i>` : ''}</span></button>`).join('')}</div>` : ''}
 <div class="lbarra"><nav class="lcats" aria-label="Categorias">${cats().map((c) => `<button data-l="cat" data-i="${esc(c)}">${esc(c)}</button>`).join('')}</nav>${L.itens.length > 7 ? `<label class="busca">${ic('busca', 19)}<input id="lbusca" type="search" placeholder="Buscar" aria-label="Buscar no cardápio" value="${esc(busca)}"></label>` : ''}</div>
 <main id="lista" class="f-${['vitrine', 'revista', 'cardapio'].includes(L.formato) ? L.formato : 'vitrine'}">${lista()}</main>
-<footer class="lpe"><button class="btn sec p" data-l="acesso">${ic('acesso', 19)}Letra, tema e acessibilidade</button><span>${marca(20)} Feito com Pedido Fácil</span></footer></div>
+<footer class="lpe"><button class="btn sec p" data-l="acesso">${ic('acesso', 19)}Letra, tema e acessibilidade</button><span>${marca(20)} Feito com Pedido Fácil</span><small>by cavyapp</small></footer></div>
 ${n ? `<button class="btn flut" data-l="sacola">${ic('sacola', 22)}<span>${n} ${n === 1 ? 'item' : 'itens'}</span><b>${brl(t.total)}</b></button>` : ''}`;
   fotos();
 }
@@ -69,11 +70,27 @@ ${(it.grupos || []).filter((g) => g.ops.some((o) => o.on !== false)).map((g) => 
 <label class="cp">Alguma observação?<textarea id="lobs" maxlength="140" rows="2" placeholder="Ex.: sem cebola">${esc(D.obs)}</textarea></label></div>
 <div class="pe"><span class="qtd"><button data-l="q-" aria-label="Tirar um">${ic('menos')}</button><b>${D.qtd}</b><button data-l="q+" aria-label="Mais um">${ic('mais')}</button></span><button class="btn ent" data-l="poe" ${f ? 'aria-disabled="true"' : ''}><span>Adicionar</span><span>${brl(un * D.qtd)}</span></button></div>`, 'item');
 }
-const cli = () => (D && D.cli) || { nome: '', tel: '', tipo: L.entrega?.on ? 'entrega' : 'retirada', bairroId: '', end: '', comp: '', obs: '', ...(pega(':cli') || {}) };
+const cli = () => (D && D.cli) || { nome: '', tel: '', tipo: L.entrega?.on ? 'entrega' : 'retirada', bairroId: '', cep: '', geo: null, bairro: '', end: '', comp: '', obs: '', ...(pega(':cli') || {}) };
+// onde entregar: devolve a taxa, ou o motivo de ainda não dar
+function onde(c) {
+  if (c.tipo !== 'entrega') return { ok: true, taxa: 0 }; const e = L.entrega;
+  if (!porRaio(e)) { const b = (e.bairros || []).find((x) => x.id === c.bairroId); return b ? { ok: true, taxa: +b.taxa || 0, b } : { campo: 'bairroId', falta: 'Escolha o bairro', msg: 'Escolha o bairro da entrega.' }; }
+  const r = taxaRaio(e, c.geo); if (!r) return { campo: 'cep', falta: 'Informe o CEP', msg: 'Escreva o CEP ou use sua localização.' };
+  return r.dentro ? { ok: true, ...r } : { ...r, campo: 'cep', falta: 'Fora da área', msg: `Este endereço fica a ${kmT(r.km)}. A loja entrega até ${kmT(r.max)}.` };
+}
+const kmT = (v) => String(v).replace('.', ',') + ' km';
+let buscando = '';
+async function acha(c, f, por) {
+  buscando = por; if (por === 'cep' && /, $/.test(c.end)) { c.end = ''; c.bairro = ''; } telaFechar();
+  try { const x = await f(); c.geo = x.lat ? { lat: Math.round(x.lat * 1e4) / 1e4, lng: Math.round(x.lng * 1e4) / 1e4 } : null; c.por = por; if (por === 'cep') { if (x.rua && !c.end.startsWith(x.rua)) c.end = x.rua + ', '; c.bairro = x.bairro || c.bairro; if (!c.geo) aviso('Este CEP vale para a cidade toda. Toque em "Usar minha localização".', 5000); } } catch (e) { c.geo = null; aviso(e.message, 4500); }
+  buscando = ''; if (passo === 'fechar' && D?.cli === c) { telaFechar(); if (c.geo) { const i = $('#gaveta [data-c=end]'); i?.focus({ preventScroll: true }); i?.setSelectionRange(i.value.length, i.value.length); } }
+}
 function telaFechar() {
   passo = 'fechar'; if (!D?.cli) { const c = cli(); if (c.tipo === 'entrega' && !L.entrega?.on) c.tipo = 'retirada'; if (c.tipo === 'retirada' && !L.retirada?.on) c.tipo = 'entrega'; D = { cli: c }; }
-  const c = D.cli, bs = L.entrega?.bairros || [], b = bs.find((x) => x.id === c.bairroId), t = totais(sac, c.tipo === 'entrega' ? +b?.taxa || 0 : 0, cupom), a = aberta(L), an = antec(), pode = L.agendar?.on || an > 0;
+  const c = D.cli, bs = L.entrega?.bairros || [], ond = onde(c), raio = porRaio(L.entrega), t = totais(sac, ond.taxa || 0, cupom), a = aberta(L), an = antec(), pode = L.agendar?.on || an > 0;
   if (an > 0 || (!a.on && L.agendar?.on)) c.quando = 'data'; else if (!pode) c.quando = 'ja';
+  const temPix = !!L.pix?.chave, temCar = !!L.cartao?.on; if (!temCar) c.pag = 'pix'; else if (!temPix) c.pag = 'cartao'; else if (c.pag !== 'cartao') c.pag = 'pix';
+  const noLocal = c.tipo === 'entrega' ? 'Na entrega' : 'Na retirada';
   const dias = c.quando === 'data' ? diasEncomenda(L, an) : []; if (c.quando === 'data' && !dias.includes(c.dia)) c.dia = dias[0] || '';
   const hs = c.quando === 'data' && c.dia ? horasDoDia(L, c.dia) : []; if (!hs.includes(c.hora)) c.hora = hs[0] || '';
   const vai = sac.length && (c.quando === 'data' ? c.dia && c.hora : a.on), N = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
@@ -83,11 +100,12 @@ ${a.on ? '' : `<p class="faixa av">${ic('relogio')}<span>A loja está fechada ag
 <fieldset class="tipo"><legend>Como você quer receber?</legend>${L.entrega?.on ? `<label><input type="radio" name="tipo" value="entrega" data-c="tipo" ${c.tipo === 'entrega' ? 'checked' : ''}><span><b>Entrega</b>${esc(L.entrega.tempo || '')}</span></label>` : ''}${L.retirada?.on ? `<label><input type="radio" name="tipo" value="retirada" data-c="tipo" ${c.tipo === 'retirada' ? 'checked' : ''}><span><b>Retirar no local</b>${esc(L.retirada.tempo || '')}</span></label>` : ''}</fieldset>
 ${pode ? `<fieldset class="tipo"><legend>Para quando?</legend>${an > 0 || !a.on ? '' : `<label><input type="radio" name="qd" value="ja" data-c="quando" ${c.quando !== 'data' ? 'checked' : ''}><span><b>O quanto antes</b>${esc(c.tipo === 'entrega' ? L.entrega?.tempo || '' : L.retirada?.tempo || '')}</span></label>`}<label><input type="radio" name="qd" value="data" data-c="quando" ${c.quando === 'data' ? 'checked' : ''}><span><b>Escolher dia e hora</b>${an > 0 ? `Pede ${an} ${an === 1 ? 'dia' : 'dias'} de antecedência` : 'Encomenda'}</span></label></fieldset>${c.quando === 'data' ? (dias.length ? `<div class="g2"><label class="cp">Dia<select data-c="dia">${dias.map((d) => `<option value="${d}" ${d === c.dia ? 'selected' : ''}>${N[new Date(d + 'T12:00').getDay()]}, ${dm(d)}</option>`).join('')}</select></label><label class="cp">Hora<select data-c="hora">${hs.map((h) => `<option ${h === c.hora ? 'selected' : ''}>${h}</option>`).join('')}</select></label></div>` : '<p class="faixa av">Sem dias livres para encomenda.</p>') : ''}` : ''}
 <div class="g2"><label class="cp">Seu nome<input data-c="nome" autocomplete="name" maxlength="60" value="${esc(c.nome)}"></label><label class="cp">Seu WhatsApp<input data-c="tel" type="tel" autocomplete="tel" maxlength="20" placeholder="(11) 99999-9999" value="${esc(c.tel)}"></label></div>
-${c.tipo === 'entrega' ? `<label class="cp">Bairro<select data-c="bairroId"><option value="">Escolha o bairro</option>${bs.map((x) => `<option value="${esc(x.id)}" ${x.id === c.bairroId ? 'selected' : ''}>${esc(x.nome)} (${x.taxa > 0 ? brl(x.taxa) : 'grátis'})</option>`).join('')}</select></label><label class="cp">Rua e número<input data-c="end" autocomplete="street-address" maxlength="120" value="${esc(c.end)}"></label><label class="cp">Complemento ou referência (opcional)<input data-c="comp" maxlength="80" value="${esc(c.comp)}"></label>` : L.retirada?.end ? `<p class="faixa">${ic('pino')}<span>Retire em: <b>${esc(L.retirada.end)}</b></span></p>` : ''}
+${c.tipo === 'entrega' ? `${raio ? `<div class="g2"><label class="cp">CEP da entrega<input data-c="cep" inputmode="numeric" autocomplete="postal-code" maxlength="9" placeholder="00000-000" value="${esc(c.cep)}"></label><button class="btn sec p" style="align-self:end;min-height:50px" data-l="gps" ${buscando ? 'disabled' : ''}>${ic('pino', 18)}${buscando === 'gps' ? 'Procurando…' : 'Usar minha localização'}</button></div>${buscando === 'cep' ? '<p class="faixa">Procurando o endereço…</p>' : c.geo ? `<p class="faixa ${ond.ok ? '' : 'av'}">${ic(ond.ok ? 'pino' : 'alerta')}<span>${ond.ok ? `Fica a <b>${kmT(ond.km)}</b> da loja. Entrega: <b>${ond.taxa ? brl(ond.taxa) : 'grátis'}</b>` : ond.msg + (L.retirada?.on ? ' Você pode retirar no local.' : '')}</span></p>` : ''}<label class="cp">Bairro<input data-c="bairro" maxlength="60" value="${esc(c.bairro)}"></label>` : `<label class="cp">Bairro<select data-c="bairroId"><option value="">Escolha o bairro</option>${bs.map((x) => `<option value="${esc(x.id)}" ${x.id === c.bairroId ? 'selected' : ''}>${esc(x.nome)} (${x.taxa > 0 ? brl(x.taxa) : 'grátis'})</option>`).join('')}</select></label>`}<label class="cp">Rua e número<input data-c="end" autocomplete="street-address" maxlength="120" value="${esc(c.end)}"></label><label class="cp">Complemento ou referência (opcional)<input data-c="comp" maxlength="80" value="${esc(c.comp)}"></label>` : L.retirada?.end ? `<p class="faixa">${ic('pino')}<span>Retire em: <b>${esc(L.retirada.end)}</b></span></p>` : ''}
 <label class="cp">Observação do pedido (opcional)<input data-c="obs" maxlength="200" value="${esc(c.obs)}"></label>
+${temCar ? `<fieldset class="tipo"><legend>Como você quer pagar?</legend>${temPix ? `<label><input type="radio" name="pag" value="pix" data-c="pag" ${c.pag === 'pix' ? 'checked' : ''}><span><b>Pix</b>Agora, pelo app do banco</span></label>` : ''}<label><input type="radio" name="pag" value="cartao" data-c="pag" ${c.pag === 'cartao' ? 'checked' : ''}><span><b>Cartão</b>${noLocal}, na maquininha</span></label></fieldset>${c.pag === 'cartao' && L.cartao.txt ? `<p class="nota">${esc(L.cartao.txt)}</p>` : ''}` : ''}
 ${(L.cupons || []).length ? (cupom ? `<p class="faixa">${ic('cupom')}<span style="flex:1">Cupom <b>${esc(cupom.codigo)}</b></span><button class="ib" data-l="tiracupom" aria-label="Tirar cupom">${ic('x', 18)}</button></p>` : `<div class="cupl"><label class="cp">Tem cupom?<input id="lcup" maxlength="20" autocapitalize="characters" autocomplete="off"></label><button class="btn sec" data-l="cupom">Aplicar</button></div>`) : ''}
-<div class="tot"><span>Itens</span><b>${brl(t.sub)}</b></div>${c.tipo === 'entrega' ? `<div class="tot"><span>Entrega</span><b>${b ? (t.taxa ? brl(t.taxa) : 'Grátis') : 'Escolha o bairro'}</b></div>` : ''}${t.desc ? `<div class="tot"><span>Desconto</span><b>− ${brl(t.desc)}</b></div>` : ''}<div class="tot gr"><span>Total</span><b>${brl(t.total)}</b></div></div>
-<div class="pe"><button class="btn" data-l="envia" ${vai ? '' : 'disabled'}>${ic('pix')}Pagar com Pix</button></div>`, 'largo');
+<div class="tot"><span>Itens</span><b>${brl(t.sub)}</b></div>${c.tipo === 'entrega' ? `<div class="tot"><span>Entrega</span><b>${ond.ok ? (t.taxa ? brl(t.taxa) : 'Grátis') : ond.falta}</b></div>` : ''}${t.desc ? `<div class="tot"><span>Desconto</span><b>− ${brl(t.desc)}</b></div>` : ''}<div class="tot gr"><span>Total</span><b>${brl(t.total)}</b></div></div>
+<div class="pe"><button class="btn" data-l="envia" ${vai ? '' : 'disabled'}>${ic(c.pag === 'cartao' ? 'ok' : 'pix')}${c.pag === 'cartao' ? 'Fazer pedido' : 'Pagar com Pix'}</button></div>`, 'largo');
 }
 let enviando = false, cupom = null;
 const antec = () => Math.max(0, ...sac.map((l) => +L.itens.find((i) => i.id === l.id)?.antec || 0));
@@ -99,14 +117,14 @@ async function usaCupom() {
   cupom = { ...c, codigo: v.toUpperCase() }; aviso('Cupom aplicado'); telaFechar();
 }
 async function envia() {
-  if (enviando) return; const c = D.cli, b = (L.entrega?.bairros || []).find((x) => x.id === c.bairroId), foco = (k, m) => { aviso(m, 3500); $(`#gaveta [data-c="${k}"]`)?.focus(); };
+  if (enviando) return; const c = D.cli, ond = onde(c), raio = porRaio(L.entrega), foco = (k, m) => { aviso(m, 3500); $(`#gaveta [data-c="${k}"]`)?.focus(); };
   if (c.nome.trim().length < 2) return foco('nome', 'Escreva seu nome.');
   if (dig(c.tel).length < 10) return foco('tel', 'Escreva seu WhatsApp com DDD.');
-  if (c.tipo === 'entrega') { if (!b) return foco('bairroId', 'Escolha o bairro da entrega.'); if (c.end.trim().length < 5) return foco('end', 'Escreva a rua e o número.'); const s = totais(sac).sub; if (s < (+L.entrega.minimo || 0)) return aviso(`A entrega é a partir de ${brl(L.entrega.minimo)}. Faltam ${brl(L.entrega.minimo - s)}.`, 4500); }
+  if (c.tipo === 'entrega') { if (buscando) return aviso('Espere só um instante, estamos achando o endereço.'); if (!ond.ok) return foco(ond.campo, ond.msg); if (c.end.trim().length < 5) return foco('end', 'Escreva a rua e o número.'); if (raio && !/\d|s\/?n/i.test(c.end.replace(/^[^,]*,/, ''))) return foco('end', 'Falta o número. Se não tiver, escreva s/n.'); if (raio && c.bairro.trim().length < 2) return foco('bairro', 'Escreva o bairro.'); const s = totais(sac).sub; if (s < (+L.entrega.minimo || 0)) return aviso(`A entrega é a partir de ${brl(L.entrega.minimo)}. Faltam ${brl(L.entrega.minimo - s)}.`, 4500); }
   if (c.quando !== 'data' && !aberta(L).on) return aviso('A loja acabou de fechar. ' + aberta(L).msg + '.', 4000);
   if (Date.now() - (pega(':ult') || 0) < 15e3) return aviso('Aguarde alguns segundos para fazer outro pedido.');
-  const t = totais(sac, c.tipo === 'entrega' ? +b.taxa || 0 : 0, cupom), pid = id(), agora = Date.now();
-  const p = { id: pid, uid: L.uid, slug, cod: pid.slice(0, 4).toUpperCase(), st: 'novo', nome: c.nome.trim(), tel: dig(c.tel), tipo: c.tipo, bairro: c.tipo === 'entrega' ? b.nome : '', bairroId: c.tipo === 'entrega' ? b.id : '', end: c.tipo === 'entrega' ? [c.end.trim(), c.comp.trim()].filter(Boolean).join(', ') : '', obs: c.obs.trim(), itens: sac.map((l) => clone({ id: l.id, nome: l.nome, qtd: l.qtd, unit: l.unit, ops: l.ops, obs: l.obs })), sub: t.sub, taxa: t.taxa, desc: t.desc, cupom: t.desc ? cupom.codigo : '', para: c.quando === 'data' ? `${c.dia} ${c.hora}` : '', total: t.total };
+  const t = totais(sac, ond.taxa || 0, cupom), pid = id(), agora = Date.now();
+  const p = { id: pid, uid: L.uid, slug, cod: pid.slice(0, 4).toUpperCase(), st: 'novo', nome: c.nome.trim(), tel: dig(c.tel), tipo: c.tipo, pag: c.pag === 'cartao' ? 'cartao' : 'pix', bairro: c.tipo !== 'entrega' ? '' : raio ? c.bairro.trim() : ond.b.nome, bairroId: ond.b?.id || '', ...(c.tipo === 'entrega' && raio ? { geo: `${c.por === 'gps' ? '' : '~'}${c.geo.lat},${c.geo.lng}`, km: ond.km } : {}), end: c.tipo === 'entrega' ? [c.end.trim(), c.comp.trim()].filter(Boolean).join(', ') : '', obs: c.obs.trim(), itens: sac.map((l) => clone({ id: l.id, nome: l.nome, qtd: l.qtd, unit: l.unit, ops: l.ops, obs: l.obs })), sub: t.sub, taxa: t.taxa, desc: t.desc, cupom: t.desc ? cupom.codigo : '', para: c.quando === 'data' ? `${c.dia} ${c.hora}` : '', total: t.total };
   enviando = true; const bt = $('#gaveta [data-l=envia]'); bt.disabled = true; bt.textContent = 'Enviando…';
   try {
     await B.pedir(L, p); guarda(':cli', { ...c, obs: '', quando: 'ja', dia: '', hora: '' }); cupom = null; guarda(':ult', agora); guarda(':p:' + pid, { ...p, criado: agora }); sac = []; guarda(':sac', sac);
@@ -116,15 +134,24 @@ async function envia() {
 
 /* ---------- Pix e acompanhamento ---------- */
 let para;
+// o pedido inteiro em texto, pronto para o cliente mandar no WhatsApp da loja
+function textoPedido(p, cod) {
+  if (!p.itens) return `Oi! Fiz o pedido ${cod}.`;
+  return [`*Pedido ${cod}*`, `${p.nome} · ${p.tel}`, p.para ? `Para ${dm(p.para)} às ${p.para.slice(11)}` : '', '',
+    ...p.itens.map((l) => `${l.qtd}x ${l.nome}: ${brl(l.unit * l.qtd)}${l.ops?.length ? `\n   ${l.ops.map((o) => o.nome).join(', ')}` : ''}${l.obs ? `\n   Obs.: ${l.obs}` : ''}`), '',
+    p.taxa ? `Entrega: ${brl(p.taxa)}` : '', p.desc ? `Desconto: ${brl(p.desc)}` : '', `*Total: ${brl(p.total)}*`,
+    p.pag === 'cartao' ? `Pagamento: cartão na ${p.tipo === 'entrega' ? 'entrega' : 'retirada'}` : 'Pagamento: Pix',
+    p.tipo === 'entrega' ? `Entregar em: ${p.end}, ${p.bairro}` : 'Vou retirar no local', p.obs ? `Obs.: ${p.obs}` : ''].filter((x, i, a) => x !== '' || (i && a[i - 1] !== '')).join('\n').replace(/\n{3,}/g, '\n\n');
+}
 function acompanha() { para?.(); st = null; telaPedido(); para = B.status(ped.id, (s) => { st = s; telaPedido(); }); }
 function telaPedido() {
-  const p = ped, s = st?.st || 'novo', ret = p.tipo === 'retirada', cod = p.cod || st?.cod || '';
-  const E = [['novo', 'Pedido recebido', 'A loja confere o Pix e avisa você.'], ['preparo', 'Em preparo', 'Pagamento confirmado.'], ['pronto', ret ? 'Pronto para retirar' : 'Saiu para entrega', ret ? L.retirada?.end || '' : ''], ['fim', ret ? 'Retirado' : 'Entregue', '']], at = E.findIndex((x) => x[0] === s);
+  const p = ped, s = st?.st || 'novo', ret = p.tipo === 'retirada', cod = p.cod || st?.cod || '', car = p.pag === 'cartao';
+  const E = [['novo', 'Pedido recebido', car ? 'A loja vai confirmar seu pedido.' : 'A loja confere o Pix e avisa você.'], ['preparo', 'Em preparo', car ? 'A loja aceitou seu pedido.' : 'Pagamento confirmado.'], ['pronto', ret ? 'Pronto para retirar' : 'Saiu para entrega', ret ? L.retirada?.end || '' : ''], ['fim', ret ? 'Retirado' : 'Entregue', '']], at = E.findIndex((x) => x[0] === s);
   const px = p.total ? pixCopia(L.pix || {}, p.total, cod) : '';
-  const msg = `Oi! Fiz o pedido ${cod}${p.nome ? ', em nome de ' + p.nome : ''}${p.total ? ', no valor de ' + brl(p.total) : ''}. Segue o comprovante do Pix.`;
+  const zap = (t) => L.wpp ? `<a class="btn ${car ? '' : 'sec'}" href="${wa(L.wpp, textoPedido(p, cod))}" target="_blank" rel="noopener"><span class="wa p">${icWa(18)}</span>${t}</a><p class="nota">A mensagem abre pronta. É só tocar em enviar.</p>` : '';
   app().innerHTML = `<div class="loja ped"><header class="ltopo">${logo(48)}<div class="lnome"><h1>${esc(L.nome)}</h1><p>Pedido ${esc(cod)}${p.para ? ` para ${dm(p.para)} às ${esc(p.para.slice(11))}` : ''}</p></div></header>
 ${s === 'cancelado' ? `<div class="faixa er">${ic('alerta')}<span>Este pedido foi cancelado. ${L.wpp ? 'Fale com a loja pelo WhatsApp se precisar.' : ''}</span></div>` : ''}
-<div class="pcols">${s === 'novo' && p.total ? `<section class="cart"><p class="sub">Falta só o Pix</p><p class="vgr">${brl(p.total)}</p>${px ? `<div class="qr" role="img" aria-label="QR Code do Pix">${qrSvg(px)}</div><button class="btn" data-l="copia">${ic('copiar')}Copiar código Pix</button><p class="nota">No app do banco, escolha Pix copia e cola.${L.pix.nome ? ` Confira se o nome é <b>${esc(L.pix.nome)}</b>.` : ''}</p>` : '<p class="faixa av">Combine o pagamento com a loja pelo WhatsApp.</p>'}${L.wpp ? `<a class="btn sec" href="${wa(L.wpp, msg)}" target="_blank" rel="noopener"><span class="wa p">${icWa(18)}</span>Já paguei, enviar comprovante</a>` : ''}</section>` : ''}
+<div class="pcols">${s === 'novo' && p.total && car ? `<section class="cart"><p class="sub">Pague com cartão ${ret ? 'na retirada' : 'na entrega'}</p><p class="vgr">${brl(p.total)}</p><p>${ret ? 'A maquininha está na loja.' : 'O entregador leva a maquininha.'}${L.cartao?.txt ? ' ' + esc(L.cartao.txt) : ''}</p>${zap('Enviar pedido pelo WhatsApp')}</section>` : s === 'novo' && p.total ? `<section class="cart"><p class="sub">Falta só o Pix</p><p class="vgr">${brl(p.total)}</p>${px ? `<div class="qr" role="img" aria-label="QR Code do Pix">${qrSvg(px)}</div><button class="btn" data-l="copia">${ic('copiar')}Copiar código Pix</button><p class="nota">No app do banco, escolha Pix copia e cola.${L.pix.nome ? ` Confira se o nome é <b>${esc(L.pix.nome)}</b>.` : ''}</p>` : '<p class="faixa av">Combine o pagamento com a loja pelo WhatsApp.</p>'}${zap('Enviar pedido e comprovante')}</section>` : ''}
 <section class="cart"><h2>Acompanhe</h2><ol class="pas">${E.map((x, k) => `<li class="${s === 'cancelado' ? '' : k < at || (k === at && s === 'fim') ? 'ok' : k === at ? 'on' : ''}"><i>${k < at || (k === at && s === 'fim') ? ic('ok', 14, 3) : ''}</i><div><b>${x[1]}</b>${k === at && x[2] && s !== 'cancelado' ? `<span>${esc(x[2])}</span>` : ''}</div></li>`).join('')}</ol><p class="nota">Esta página se atualiza sozinha. Guarde o link.</p></section>
 ${p.itens ? `<section class="cart"><h2>O que você pediu</h2>${p.itens.map((l) => `<div class="sl"><div><b>${+l.qtd}x ${esc(l.nome)}</b>${l.ops?.length ? `<span>${l.ops.map((o) => esc(o.nome)).join(', ')}</span>` : ''}${l.obs ? `<span>${esc(l.obs)}</span>` : ''}</div><b>${brl(l.unit * l.qtd)}</b></div>`).join('')}${p.taxa ? `<div class="tot"><span>Entrega</span><b>${brl(p.taxa)}</b></div>` : ''}${p.desc ? `<div class="tot"><span>Desconto</span><b>− ${brl(p.desc)}</b></div>` : ''}<div class="tot gr"><span>Total</span><b>${brl(p.total)}</b></div></section>` : ''}</div>
 <button class="btn sec" data-l="volta">Voltar para a loja</button></div>`;
@@ -135,7 +162,7 @@ function eventos() {
   document.addEventListener('click', (e) => {
     if (e.target.id === 'gaveta') return fecha();
     const ac = e.target.closest('[data-ac]'); if (ac) { acessoClique(ac); tema(L, true); telaAcesso(); return focaAcesso(ac); }
-    const b = e.target.closest('[data-l]'); if (!b) return; if (b.dataset.l === 'acesso') return telaAcesso(); const a = b.dataset.l, i = b.dataset.i;
+    const b = e.target.closest('[data-l]'); if (!b) return; if (b.dataset.l === 'acesso') return telaAcesso(); if (b.dataset.l === 'gps') return acha(D.cli, porGps, 'gps'); const a = b.dataset.l, i = b.dataset.i;
     if (a === 'item') { const it = L.itens.find((x) => x.id === i); if (!it || it.on === false) return aviso('Este item está esgotado hoje.'); D = { it, qtd: 1, obs: '', esc: {} }; return telaItem(); }
     if (a === 'cat') { const s = $$('.lsec').find((x) => x.dataset.cat === i); return s?.scrollIntoView({ behavior: acesso().calmo || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
     if (a === 'fecha') { fecha(); return desenha(); }
@@ -158,11 +185,12 @@ function eventos() {
     if (t.id === 'lbusca') { busca = t.value; $('#lista').innerHTML = lista(); return fotos(); }
     if (t.id === 'lobs') D.obs = t.value;
     if (t.dataset.c && t.type !== 'radio') D.cli[t.dataset.c] = t.value;
+    if (t.dataset.c === 'cep') { const n = dig(t.value).slice(0, 8), c = D.cli; c.cep = n.length > 5 ? n.slice(0, 5) + '-' + n.slice(5) : n; if (t.value !== c.cep) t.value = c.cep; if (n.length === 8 && c.cepOk !== n) { c.cepOk = n; acha(c, () => porCep(n), 'cep'); } else if (n.length < 8 && c.cepOk) { c.cepOk = ''; if (c.por === 'cep') c.geo = null; } }
   });
   document.addEventListener('change', (e) => {
     const t = e.target;
     if (t.dataset.g) { const g = t.dataset.g, s = D.esc[g] || []; D.esc[g] = t.type === 'radio' ? [t.value] : t.checked ? [...s, t.value] : s.filter((x) => x !== t.value); const v = t.value; telaItem(); $$(`[data-g="${CSS.escape(g)}"]`).find((x) => x.value === v)?.focus({ preventScroll: true }); }
-    if (['tipo', 'bairroId', 'quando', 'dia', 'hora'].includes(t.dataset.c)) { D.cli[t.dataset.c] = t.value; const c = t.dataset.c, v = t.value; telaFechar(); ($$(`#gaveta [data-c="${c}"]`).find((x) => x.type !== 'radio' || x.value === v))?.focus({ preventScroll: true }); }
+    if (['tipo', 'pag', 'bairroId', 'quando', 'dia', 'hora'].includes(t.dataset.c)) { D.cli[t.dataset.c] = t.value; const c = t.dataset.c, v = t.value; telaFechar(); ($$(`#gaveta [data-c="${c}"]`).find((x) => x.type !== 'radio' || x.value === v))?.focus({ preventScroll: true }); }
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#gaveta').hidden) { fecha(); desenha(); } });
   if (!PREVIA) addEventListener('popstate', () => { const p = new URLSearchParams(location.search).get('p'); para?.(); fecha(); if (p) { ped = pega(':p:' + p) || { id: p }; acompanha(); } else { ped = null; desenha(); } });

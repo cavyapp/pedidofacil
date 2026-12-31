@@ -87,6 +87,13 @@ export function horasDoDia(l, dia, agora = new Date()) {
 }
 export function diasEncomenda(l, antec, agora = new Date()) { const out = []; for (let i = antec; i <= Math.max(antec, +l.agendar?.dias || 30); i++) { const d = iso(somaDia(agora, i)); if (horasDoDia(l, d, agora).length) out.push(d); } return out; }
 // o cliente monta o pedido no navegador dele; aqui o painel refaz a conta com o cardápio de verdade
+/* entrega por distância: linha reta entre a loja e o cliente */
+export const arr3 = (v) => Math.round(v * 1000) / 1000; // ~100 m, para não publicar o endereço exato de quem vende de casa
+export function distKm(a, b) { const r = Math.PI / 180, x = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lng - a.lng) * r / 2) ** 2; return Math.round(12742 * Math.asin(Math.sqrt(x)) * 10) / 10; }
+export const faixasOk = (e) => [...(e.faixas || [])].map((f) => ({ ate: +f.ate || 0, taxa: +f.taxa || 0 })).filter((f) => f.ate > 0).sort((a, b) => a.ate - b.ate);
+export const porRaio = (e) => e?.modo === 'raio';
+export function taxaRaio(e, geo) { if (!e.ponto || !geo) return null; const km = distKm({ lat: arr3(e.ponto.lat), lng: arr3(e.ponto.lng) }, geo), f = faixasOk(e), x = f.find((y) => km <= y.ate); return { km, dentro: !!x, taxa: x ? x.taxa : 0, max: f.at(-1)?.ate || 0 }; }
+export const leGeo = (s) => { const [a, b] = String(s || '').replace('~', '').split(',').map(Number); return a && b ? { lat: a, lng: b } : null; };
 export function confere(p, itens, cfg, cupons = []) {
   const prob = []; let sub = 0;
   for (const l of p.itens || []) {
@@ -94,7 +101,8 @@ export function confere(p, itens, cfg, cupons = []) {
     const ops = (l.ops || []).map((o) => { const g = (it.grupos || []).find((x) => x.id === o.g), r = g?.ops.find((x) => x.id === o.o); if (!r) prob.push(`${o.nome}: opção não encontrada`); return r; }).filter(Boolean);
     sub += unitario(it, ops) * (Math.max(1, Math.floor(+l.qtd)) || 1);
   }
-  const taxa = p.tipo === 'entrega' ? +(cfg.entrega.bairros.find((b) => b.id === p.bairroId)?.taxa || 0) : 0;
+  let taxa = 0;
+  if (p.tipo === 'entrega') { const g = leGeo(p.geo), b = (cfg.entrega.bairros || []).find((x) => x.id === p.bairroId); if (g && cfg.entrega.ponto) { const r = taxaRaio(cfg.entrega, g); taxa = r.taxa; if (!r.dentro) prob.push(`endereço a ${String(r.km).replace('.', ',')} km, fora da área de entrega`); } else if (b) taxa = +b.taxa || 0; else prob.push('o local da entrega não confere com a sua área'); }
   let cup = null;
   if (p.cupom) { cup = cupons.find((c) => c.on !== false && norm(c.codigo) === norm(p.cupom) && (!c.ate || c.ate >= iso(new Date(p.criado || Date.now())))); if (!cup) prob.push(`cupom ${p.cupom}: não vale mais ou não existe`); }
   const tot = cent(sub + taxa - desconto(cup, sub, taxa));

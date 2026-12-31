@@ -11,7 +11,7 @@ service cloud.firestore {
     function txt(v, n) { return v is string && v.size() <= n; }
     function valor(v) { return v is number && v >= 0 && v <= 1000000; }
 
-    // assinatura: a pessoa só cria o próprio teste de 7 dias; o resto é do administrador ou do Worker
+    // assinatura: a pessoa só cria o próprio teste de 30 dias; o resto é do administrador ou do Worker
     match /assin/{uid} {
       allow get: if dono(uid) || admin();
       allow list: if admin();
@@ -20,7 +20,7 @@ service cloud.firestore {
         && request.resource.data.email == request.auth.token.email && txt(request.resource.data.nome, 100)
         && request.resource.data.bloq == false && request.resource.data.criado == request.time
         && request.resource.data.ate is timestamp
-        && (admin() || (request.resource.data.plano == 'trial' && request.resource.data.ate <= request.time + duration.value(7, 'd')));
+        && (admin() || (request.resource.data.plano == 'trial' && request.resource.data.ate <= request.time + duration.value(30, 'd')));
       allow update: if admin();
     }
 
@@ -47,7 +47,8 @@ service cloud.firestore {
     // qualquer cliente pode pedir, mas só em loja no ar, no formato certo e sempre como "novo"
     function novoPedido(uid, id, p) {
       return id.matches('[a-z0-9]{12,40}') && p.id == id && p.uid == uid && p.st == 'novo' && p.criado == request.time
-        && p.keys().hasOnly(['id', 'uid', 'slug', 'cod', 'st', 'nome', 'tel', 'tipo', 'bairro', 'bairroId', 'end', 'obs', 'itens', 'sub', 'taxa', 'desc', 'cupom', 'para', 'total', 'criado'])
+        && p.keys().hasOnly(['id', 'uid', 'slug', 'cod', 'st', 'nome', 'tel', 'tipo', 'bairro', 'bairroId', 'end', 'obs', 'itens', 'sub', 'taxa', 'desc', 'cupom', 'para', 'total', 'criado', 'pag', 'geo', 'km'])
+        && p.get('pag', 'pix') in ['pix', 'cartao'] && txt(p.get('geo', ''), 40) && valor(p.get('km', 0))
         && txt(p.cod, 6) && txt(p.nome, 60) && p.nome.size() > 1 && txt(p.tel, 15) && p.tipo in ['entrega', 'retirada']
         && txt(p.bairro, 60) && txt(p.bairroId, 40) && txt(p.end, 240) && txt(p.obs, 400) && txt(p.cupom, 30) && txt(p.para, 16)
         && txt(p.itens, 20000) && valor(p.sub) && valor(p.taxa) && valor(p.desc) && valor(p.total)
