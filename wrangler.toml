@@ -16,3 +16,5 @@ crons = ["10 7 * * *"]   # 4h10 da manhã em Brasília
 # Segredos: nunca neste arquivo. Ficam em Settings > Variables and secrets, no Cloudflare:
 #   MP_TOKEN      Access Token de produção do Mercado Pago
 #   FIREBASE_SA   o arquivo .json inteiro da conta de serviço do Firebase
+#   MP_ID         número da aplicação do Mercado Pago (para as lojas conectarem a conta delas)
+#   MP_SECRET     Client Secret da mesma aplicação. A URL de redirecionamento dela é https://pedidofacil-pay.cavy-suporte.workers.dev/loja/volta

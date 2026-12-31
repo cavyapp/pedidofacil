@@ -14,7 +14,13 @@ Site estático, sem build. `/` é o painel do lojista e `/nome-da-loja` é a loj
 
 O Worker `pedidofacil-pay` (`worker.js` e `wrangler.toml`) cuida da assinatura no Mercado Pago, do aviso de pedido com o app fechado e da cópia de segurança. Usa o KV `pedidofacil-kv` e roda todo dia às 4h10 de Brasília.
 
-Faltam dois segredos em Settings > Variables and secrets, tipo Secret: `MP_TOKEN` (Access Token de produção) e `FIREBASE_SA` (o .json inteiro da conta de serviço). Assim que forem colados, pagamento e cópia ligam sozinhos. Os preços ficam em `config.js` e em `worker.js`: mude nos dois.
+Segredos em Settings > Variables and secrets: `MP_TOKEN` (cobra a assinatura) e `FIREBASE_SA` (banco). Os preços ficam em `config.js` e em `worker.js`: mude nos dois.
+
+**Pagamento dos pedidos**: cada loja liga a própria conta em Configurações > Pagamentos. A InfinitePay já funciona, com o nome de usuário e a API Key da loja. Para o Mercado Pago aparecer, faltam `MP_ID` e `MP_SECRET` (número e Client Secret da aplicação) e a URL de redirecionamento `https://pedidofacil-pay.cavy-suporte.workers.dev/loja/volta` na aplicação. A conta de cada loja fica no KV em `conta/{uid}`, cifrada com `FIREBASE_SA`: se trocar essa chave, as lojas precisam ligar de novo. Os avisos nunca são aceitos sem perguntar para a empresa, e `pagtos/` impede usar um pagamento em dois pedidos.
+
+**Leituras**: a loja do cliente vem de uma cópia pública no Worker (`/c/{link}` por 1 minuto, `/f/...` para fotos). Se ela falhar, lê direto do Firestore. O painel usa sempre o banco.
+
+**Equipe**: `equipe/{uid}_{email}` guarda quem o dono liberou e o papel (total, loja, garcom). As travas estão em `firestore.rules`. Quem é loja ou garçom usa só os dados públicos da loja e os pedidos. O estoque e o custo desses pedidos são acertados quando o dono abre o painel (`sembaixa`).
 
 **Cópia de segurança**: `b/AAAA-MM-DD/...` guarda os cadastros por 35 dias, `b/vendas/AAAA-MM-DD` guarda as vendas de cada dia e `b/fotos/...` guarda as fotos, uma vez por semana. O KV grátis tem 1 GB, o que dá para cerca de 100 lojas. No painel do administrador, em Contas, dá para copiar na hora, baixar e restaurar uma conta.
 
@@ -39,3 +45,5 @@ São 50 mil leituras e 20 mil gravações por dia. Para caber: cada cadastro é 
 | Cliente abre a loja | 1, mais 1 por pacote de fotos novo |
 | Cliente faz e acompanha um pedido | cerca de 8 |
 | Lojista abre o painel | cerca de 12, mais os pedidos em aberto |
+
+**Fotos das telas de exemplo**: Unsplash, licença livre para uso comercial.

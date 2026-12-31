@@ -2,6 +2,9 @@
    POST /checkout   link do Mercado Pago para assinar        POST /webhook  aviso de pagamento
    POST /conferir   procura pagamentos da conta que entrou   POST /novo     avisa a loja que chegou pedido
    POST /push/...   liga e desliga o aviso no aparelho       POST /admin    cópias de segurança (só o administrador)
+   POST /loja/...   a loja liga a empresa que confirma o pagamento dos pedidos dela (InfinitePay ou Mercado Pago)
+   POST /pagar      cria a cobrança de um pedido            POST /pago     confere se um pedido foi pago
+   GET  /c/{loja}   cópia pública do cardápio, 1 minuto     GET  /f/{uid}/{n}  fotos, que só mudam com a versão
    Toda madrugada: confere pagamentos e guarda uma cópia do banco no KV. */
 export const PLANOS = {
   ass: { n: 'Pedido Fácil, assinatura mensal', v: 99.9, meses: 1, renova: true },
@@ -32,7 +35,7 @@ const pede = async (env, caminho, corpo) => fetch(`https://firestore.googleapis.
 async function banco(env, caminho, corpo) {
   const r = await pede(env, caminho, corpo); if (r.status === 404 && !corpo) return null; return { ok: r.ok, status: r.status, j: await r.json() };
 }
-const mp = async (env, caminho, corpo, chave) => { const r = await fetch('https://api.mercadopago.com' + caminho, { method: corpo ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + env.MP_TOKEN, 'Content-Type': 'application/json', ...(chave ? { 'X-Idempotency-Key': chave } : {}) }, body: corpo && JSON.stringify(corpo) }); if (!r.ok) throw new Error(`mp ${caminho.split('?')[0]} ${r.status}`); return r.json(); };
+const mp = async (env, caminho, corpo, chave, token) => { const r = await fetch('https://api.mercadopago.com' + caminho, { method: corpo ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + (token || env.MP_TOKEN), 'Content-Type': 'application/json', ...(chave ? { 'X-Idempotency-Key': chave } : {}) }, body: corpo && JSON.stringify(corpo) }); if (!r.ok) throw new Error(`mp ${caminho.split('?')[0]} ${r.status}`); return r.json(); };
 
 export function somaMeses(ms, n) { const d = new Date(ms), dia = d.getUTCDate(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + n); d.setUTCDate(Math.min(dia, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate())); return d.getTime(); }
 export async function assinaturaOk(req, url, segredo) {
@@ -62,6 +65,54 @@ async function credita(env, idPag, ref, valor) {
 // procura no Mercado Pago o que foi aprovado; cobre renovação automática e aviso perdido
 async function procura(env, q) { const j = await mp(env, `/v1/payments/search?status=approved&sort=date_approved&criteria=desc&limit=50&${q}`); for (const p of j.results || []) if (p.currency_id === 'BRL' && String(p.external_reference).startsWith('pf|')) { if (!(await banco(env, '/pagamentos/' + p.id))) await credita(env, String(p.id), p.external_reference, p.transaction_amount); } }
 
+/* ---------- pagamento dos pedidos, na conta de cada loja ----------
+   O dinheiro vai direto para a loja. Aqui só se cria a cobrança e se confirma, sempre perguntando para a empresa.
+   A conta da loja fica no KV em conta/{uid}, cifrada com uma chave tirada de FIREBASE_SA: se ela for trocada, as lojas precisam ligar de novo. */
+const IP = 'https://api.checkout.infinitepay.io', PED = /^[a-z0-9]{12,40}$/;
+const raizDe = (env) => `projects/${env.PROJETO}/databases/(default)/documents`, val = (f) => f?.stringValue ?? (f?.integerValue != null ? +f.integerValue : f?.doubleValue ?? f?.booleanValue);
+const cofre = async (env) => crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', enc.encode('conta|' + env.FIREBASE_SA)), 'AES-GCM', false, ['encrypt', 'decrypt']);
+async function poeConta(env, uid, c) { const iv = crypto.getRandomValues(new Uint8Array(12)); await env.KV.put('conta/' + uid, b64u(iv) + '.' + b64u(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await cofre(env), enc.encode(JSON.stringify(c))))); }
+async function leConta(env, uid) { const v = await env.KV.get('conta/' + uid); if (!v) return null; const [iv, d] = v.split('.'); try { return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: deb64(iv) }, await cofre(env), deb64(d)))); } catch { return null; } }
+const mpToken = async (env, x) => { const r = await fetch('https://api.mercadopago.com/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_id: env.MP_ID, client_secret: env.MP_SECRET, ...x }) }), j = await r.json().catch(() => ({})); if (!r.ok || !j.access_token) throw new Error('mp oauth ' + r.status); return { t: 'mp', at: j.access_token, rt: j.refresh_token, ate: Date.now() + (+j.expires_in || 15552000) * 1000 }; };
+async function renova(env, uid, c, folga) { if (c?.t !== 'mp' || !c.rt || c.ate - Date.now() > folga) return c; const n = await mpToken(env, { grant_type: 'refresh_token', refresh_token: c.rt }); n.rt = n.rt || c.rt; await poeConta(env, uid, n); return n; }
+const ipPede = async (c, cam, corpo) => { const r = await fetch(IP + cam, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(c.key ? { 'X-Api-Key': c.key } : {}) }, body: JSON.stringify({ handle: c.tag, ...corpo }) }); return { s: r.status, j: await r.json().catch(() => ({})) }; };
+const leStatus = async (env, id) => { const r = await banco(env, '/status/' + id); return r?.ok ? { uid: val(r.j.fields.uid), st: val(r.j.fields.st), pago: val(r.j.fields.pago), url: val(r.j.fields.url), qr: val(r.j.fields.qr), pid: val(r.j.fields.pid) } : null; };
+const lePedido = async (env, uid, id) => { const r = await banco(env, `/users/${uid}/pedidos/${id}`), f = r?.ok && r.j.fields; return f ? { total: val(f.total), pag: val(f.pag), cod: val(f.cod), nome: val(f.nome), tel: val(f.tel), slug: val(f.slug), pago: val(f.pago) } : null; };
+const grava = (env, cam, campos, pre) => ({ update: { name: `${raizDe(env)}${cam}`, fields: campos }, updateMask: { fieldPaths: Object.keys(campos) }, currentDocument: pre });
+// marca o pedido como pago; pagtos/{chave} impede usar o mesmo pagamento em dois pedidos
+async function marca(env, uid, id, valor, como, chave) {
+  const pago = { pago: { doubleValue: valor }, como: { stringValue: como } }, uso = grava(env, '/pagtos/' + chave, { uid: { stringValue: uid }, pedido: { stringValue: id }, valor: { doubleValue: valor }, em: { timestampValue: new Date().toISOString() } }, { exists: false }), st = grava(env, '/status/' + id, pago, { exists: true });
+  let r = await banco(env, ':commit', { writes: [uso, grava(env, `/users/${uid}/pedidos/${id}`, pago, { exists: true }), st] }); if (r.ok) { await empurra(env, uid); return true; }
+  const ja = await banco(env, '/pagtos/' + chave); if (ja?.ok) return val(ja.j.fields.pedido) === id;
+  r = await banco(env, ':commit', { writes: [uso, st] }); return r.ok; // a loja já tinha encerrado o pedido
+}
+async function cobra(env, origem, id) {
+  const s = await leStatus(env, id); if (!s) return null; if (s.pago) return { pago: true }; if (s.st !== 'novo') return { fim: true }; if (s.url || s.qr) return { url: s.url, qr: s.qr };
+  const [p, c0] = await Promise.all([lePedido(env, s.uid, id), leConta(env, s.uid)]); if (!p || !c0 || !(p.total >= 1)) return { manual: true }; const c = await renova(env, s.uid, c0, 864e5), volta = `${env.SITE}/${p.slug}?p=${id}`, x = {}; let j;
+  if (c.t === 'ip') {
+    const r = await ipPede(c, '/links', { items: [{ quantity: 1, price: Math.round(p.total * 100), description: 'Pedido ' + p.cod }], order_nsu: id, redirect_url: volta, webhook_url: `${origem}/ip?loja=${s.uid}`, customer: { name: p.nome, ...(p.tel ? { phone_number: '+55' + p.tel } : {}) } });
+    x.url = r.j.url || r.j.checkout_url || r.j.link || ''; if (!/^https:\/\/([\w-]+\.)*infinitepay\.io\//.test(x.url)) throw new Error('infinitepay link ' + r.s);
+  } else {
+    const base = { external_reference: `pd|${s.uid}|${id}`, notification_url: `${origem}/webhook?loja=${s.uid}&source_news=webhooks` };
+    if (p.pag === 'pix') { j = await mp(env, '/v1/payments', { ...base, transaction_amount: p.total, description: 'Pedido ' + p.cod, payment_method_id: 'pix', payer: { email: `pedido-${id}@cavyapp.com.br`, first_name: p.nome.split(' ')[0] } }, id, c.at); x.qr = j.point_of_interaction?.transaction_data?.qr_code || ''; x.pid = String(j.id); }
+    else { j = await mp(env, '/checkout/preferences', { ...base, items: [{ id, title: 'Pedido ' + p.cod, quantity: 1, unit_price: p.total, currency_id: 'BRL' }], back_urls: { success: volta, pending: volta, failure: volta }, auto_return: 'approved' }, id, c.at); x.url = j.init_point || ''; }
+    if (!x.qr && !x.url) throw new Error('mp sem cobrança');
+  }
+  await banco(env, ':commit', { writes: [grava(env, '/status/' + id, Object.fromEntries(Object.entries(x).filter(([, v]) => v).map(([k, v]) => [k, { stringValue: v }])), { exists: true })] });
+  return { url: x.url, qr: x.qr };
+}
+// nunca acredita no aviso: pergunta para a empresa se foi pago, de quem e quanto
+async function confereIp(env, uid, id, tns, slug) {
+  if (!PED.test(id) || !/^[\w-]{6,80}$/.test(tns) || !/^[\w-]{2,80}$/.test(slug)) return false; const [c, p] = await Promise.all([leConta(env, uid), lePedido(env, uid, id)]); if (c?.t !== 'ip' || !p) return false; if (p.pago) return true;
+  const { j } = await ipPede(c, '/payment_check', { order_nsu: id, transaction_nsu: tns, slug }); if (j.success === false || j.paid !== true || !(+j.amount >= Math.round(p.total * 100)) || (j.order_nsu && j.order_nsu !== id)) return false;
+  return marca(env, uid, id, +j.amount / 100, j.capture_method === 'pix' ? 'pix' : 'cartao', 'ip-' + tns);
+}
+async function confereMp(env, uid, pid, id) {
+  const c = await leConta(env, uid); if (c?.t !== 'mp' || !/^\d+$/.test(pid)) return false; const g = await mp(env, '/v1/payments/' + pid, null, '', c.at), [app, u, ped] = String(g.external_reference).split('|');
+  if (g.status !== 'approved' || g.currency_id !== 'BRL' || app !== 'pd' || u !== uid || !PED.test(ped) || (id && id !== ped)) return false; const p = await lePedido(env, uid, ped); if (!p || !(g.transaction_amount >= p.total - 0.01)) return false;
+  return marca(env, uid, ped, g.transaction_amount, g.payment_method_id === 'pix' ? 'pix' : 'cartao', 'mp-' + pid);
+}
+
 /* ---------- cópia de segurança ---------- */
 const diaBR = (ms = Date.now()) => new Date(ms - 108e5).toISOString().slice(0, 10), GUARDA = 35 * 86400;
 const consulta = (col, todos, x = {}) => ({ structuredQuery: { from: [{ collectionId: col, allDescendants: todos }], ...x } });
@@ -70,7 +121,7 @@ async function guarda(env, chave, r, ttl) { if (!r.ok) throw new Error(`${chave}
 export async function copia(env) {
   const dia = diaBR(), erros = [], faz = async (n, f) => { try { await f(); } catch (e) { erros.push(n + ': ' + e.message); } }; let ids = [];
   await faz('contas', async () => { const r = await pede(env, ':runQuery', consulta('users', false, { select: { fields: [{ fieldPath: '__name__' }] } })); if (!r.ok) throw new Error(r.status); ids = (await r.json()).map((x) => x.document?.name.split('/').pop()).filter(Boolean); });
-  for (const [c, todos] of [['users', false], ['assin', false], ['lojas', false], ['pagamentos', false], ['dados', true], ['pedidos', true]]) await faz(c, async () => guarda(env, `b/${dia}/${c}`, await pede(env, ':runQuery', consulta(c, todos)), GUARDA));
+  for (const [c, todos] of [['users', false], ['assin', false], ['lojas', false], ['equipe', false], ['pagamentos', false], ['dados', true], ['pedidos', true]]) await faz(c, async () => guarda(env, `b/${dia}/${c}`, await pede(env, ':runQuery', consulta(c, todos)), GUARDA));
   // vendas encerradas ficam guardadas para sempre, um arquivo por dia
   const raiz = `projects/${env.PROJETO}/databases/(default)/documents`;
   if (ids.length) for (const v of [1, 2]) { const d = diaBR(Date.now() - v * 864e5); await faz('vendas ' + d, async () => guarda(env, 'b/vendas/' + d, await pede(env, ':batchGet', { documents: ids.map((u) => `${raiz}/users/${u}/hist/${d}`) }))); }
@@ -90,10 +141,22 @@ async function empurra(env, uid) {
 }
 
 export default {
-  async scheduled(ev, env, ctx) { ctx.waitUntil((async () => { if (env.MP_TOKEN && env.FIREBASE_SA) await procura(env, 'range=date_approved&begin_date=NOW-3DAYS&end_date=NOW').catch((e) => console.error(e.message)); if (env.FIREBASE_SA) await copia(env); })()); },
+  async scheduled(ev, env, ctx) { ctx.waitUntil((async () => { if (env.MP_TOKEN && env.FIREBASE_SA) await procura(env, 'range=date_approved&begin_date=NOW-3DAYS&end_date=NOW').catch((e) => console.error(e.message)); if (env.FIREBASE_SA) await copia(env);
+    // autorizações do Mercado Pago vencem em 180 dias: renova com 30 de folga
+    if (env.MP_ID && env.MP_SECRET && env.FIREBASE_SA) for (const k of (await env.KV.list({ prefix: 'conta/' })).keys.slice(0, 200)) { const u = k.name.slice(6); try { await renova(env, u, await leConta(env, u), 30 * 864e5); } catch (e) { console.error('renovar', u, e.message); } } })()); },
   async fetch(req, env) {
     const url = new URL(req.url), cors = { 'Access-Control-Allow-Origin': env.SITE, 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'POST', Vary: 'Origin' }, resp = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json', ...cors } });
-    if (req.method === 'OPTIONS') return new Response(null, { headers: cors }); if (req.method !== 'POST') return resp({ ok: true, pagamento: !!(env.MP_TOKEN && env.FIREBASE_SA), copia: !!env.FIREBASE_SA });
+    if (req.method === 'OPTIONS') return new Response(null, { headers: cors }); if (req.method === 'GET' && url.pathname === '/loja/volta') { // o Mercado Pago devolve a loja para cá depois que ela autoriza
+      const vai = (r) => Response.redirect(`${env.SITE}/?mp=${r}#c-pix`, 302), st = url.searchParams.get('state') || '', code = url.searchParams.get('code'); if (!/^[\w-]{20,60}$/.test(st) || !code) return vai('erro');
+      try { const uid = await env.KV.get('ida/' + st); if (!uid) return vai('erro'); await env.KV.delete('ida/' + st); await poeConta(env, uid, await mpToken(env, { grant_type: 'authorization_code', code, redirect_uri: url.origin + '/loja/volta' })); return vai('ok'); } catch (e) { console.error(e.message); return vai('erro'); }
+    }
+    // a resposta do banco passa direto, sem abrir. Só serve o que já é público pelas regras
+    const pub = req.method === 'GET' && (/^\/c\/([a-z0-9][a-z0-9-]{1,28}[a-z0-9])$/.exec(url.pathname) || /^\/f\/([\w-]{6,128}\/\d{1,3})$/.exec(url.pathname));
+    if (pub) {
+      const ft = url.pathname[1] === 'f', v = (url.searchParams.get('v') || '0').replace(/\D/g, '').slice(0, 16), r = await fetch(`https://firestore.googleapis.com/v1/projects/${env.PROJETO}/databases/(default)/documents/${ft ? 'fotos/' + pub[1].replace('/', '/p/') : 'lojas/' + pub[1]}?fields=fields&prettyPrint=false${ft ? '&quotaUser=v' + v : ''}`, { cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': ft ? 2592000 : 60, 404: 10, '500-599': 0 } } });
+      return new Response(r.body, { status: r.status, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': env.SITE, Vary: 'Origin', 'Access-Control-Expose-Headers': 'X-Copia', 'X-Copia': r.headers.get('cf-cache-status') || '', 'Cache-Control': !r.ok ? 'no-store' : ft ? 'public, max-age=31536000, immutable' : 'public, max-age=30' } });
+    }
+    if (req.method !== 'POST') return resp({ ok: true, pagamento: !!(env.MP_TOKEN && env.FIREBASE_SA), copia: !!env.FIREBASE_SA, mploja: !!(env.MP_ID && env.MP_SECRET && env.FIREBASE_SA) });
     const corpo = async () => { const b = await req.json().catch(() => ({})); return [b, await quemE(b.idToken, env.PROJETO).catch(() => null)]; };
     try {
       if (url.pathname === '/checkout') {
@@ -103,6 +166,26 @@ export default {
         return resp({ url: (await mp(env, '/checkout/preferences', { items: [{ id: b.plano, title: P.n, quantity: 1, unit_price: P.v, currency_id: 'BRL' }], payer: { email: u.email }, external_reference: ref, notification_url: url.origin + '/webhook?source_news=webhooks', back_urls: { success: volta, pending: volta, failure: volta }, auto_return: 'approved', statement_descriptor: 'PEDIDOFACIL' }, crypto.randomUUID())).init_point });
       }
       if (url.pathname === '/conferir') { const [, u] = await corpo(); if (!u) return resp({ erro: 'login' }, 401); for (const p in PLANOS) await procura(env, 'external_reference=' + encodeURIComponent(`pf|${u.uid}|${p}`)); return resp({ ok: true }); }
+      if (url.pathname.startsWith('/loja/')) {
+        const [b, u] = await corpo(), a = url.pathname.slice(6); if (!u) return resp({ erro: 'login' }, 401); if (!env.FIREBASE_SA) return resp({ erro: 'O serviço ainda não foi ligado.' }, 400);
+        if (a === 'estado') { const c = await leConta(env, u.uid); return resp({ t: c?.t || '', tag: c?.tag || '' }); }
+        if (a === 'desligar') { await env.KV.delete('conta/' + u.uid); return resp({ ok: true }); }
+        if (a === 'mp') { if (!env.MP_ID || !env.MP_SECRET) return resp({ erro: 'O Mercado Pago ainda não foi ligado.' }, 400); const st = b64u(crypto.getRandomValues(new Uint8Array(24))); await env.KV.put('ida/' + st, u.uid, { expirationTtl: 900 }); return resp({ url: 'https://auth.mercadopago.com.br/authorization?' + new URLSearchParams({ client_id: env.MP_ID, response_type: 'code', platform_id: 'mp', state: st, redirect_uri: url.origin + '/loja/volta' }) }); }
+        if (a === 'ip') {
+          const c = { t: 'ip', tag: String(b.tag || '').trim().replace(/^[$@]/, '').toLowerCase(), key: String(b.key || '').trim() }; if (!/^[a-z0-9._-]{2,40}$/.test(c.tag)) return resp({ erro: 'Confira o nome de usuário. Ele aparece no app da InfinitePay, depois do $.' }, 400); if (c.key && !/^[\w-]{10,200}$/.test(c.key)) return resp({ erro: 'Essa chave não parece certa. Ela começa com inchk_' }, 400);
+          const r = await ipPede(c, '/payment_check', { order_nsu: 'teste', transaction_nsu: '00000000-0000-0000-0000-000000000000', slug: 'teste' }); // só para saber se a empresa aceita a consulta desta conta
+          if (r.s === 401 || r.s === 403) return resp({ erro: c.key ? 'A InfinitePay não aceitou essa chave para esse usuário. Confira os dois.' : 'Falta a chave. No app da InfinitePay: Vendas, Checkout, Configurações, criar API Key.' }, 400); if (r.s >= 500) return resp({ erro: 'A InfinitePay não respondeu agora. Tente em instantes.' }, 502);
+          await poeConta(env, u.uid, c); return resp({ ok: true, tag: c.tag });
+        }
+        return resp({ erro: 'ação' }, 400);
+      }
+      if (url.pathname === '/pagar' || url.pathname === '/pago') {
+        const b = await req.json().catch(() => ({})); if (!PED.test(b.id || '')) return resp({ erro: 'pedido' }, 400);
+        if (url.pathname === '/pagar') { const r = await cobra(env, url.origin, b.id); return r ? resp(r) : resp({ erro: 'pedido' }, 404); }
+        const s = await leStatus(env, b.id); if (!s) return resp({ erro: 'pedido' }, 404); if (s.pago) return resp({ pago: true });
+        return resp({ pago: b.tns ? await confereIp(env, s.uid, b.id, String(b.tns), String(b.slug)) : b.pid || s.pid ? await confereMp(env, s.uid, String(b.pid || s.pid), b.id) : false });
+      }
+      if (url.pathname === '/ip') { const b = await req.json().catch(() => ({})), uid = url.searchParams.get('loja') || ''; if (/^[\w-]{6,128}$/.test(uid) && b.order_nsu) await confereIp(env, uid, String(b.order_nsu), String(b.transaction_nsu || ''), String(b.invoice_slug || b.slug || '')); return resp({ ok: true }); }
       if (url.pathname === '/push/chave') return resp({ k: (await vapid(env)).pub });
       if (url.pathname === '/push/ligar' || url.pathname === '/push/desligar') {
         const [b, u] = await corpo(), e = String(b.endpoint || ''); if (!u) return resp({ erro: 'login' }, 401); if (!SERVICOS.test(e) || e.length > 1000) return resp({ erro: 'endereço' }, 400);
@@ -128,7 +211,7 @@ export default {
       if (url.pathname === '/webhook') {
         // sem MP_WEBHOOK também é seguro: o aviso só traz um número, e o valor é sempre lido no Mercado Pago
         if (env.MP_WEBHOOK && !(await assinaturaOk(req, url, env.MP_WEBHOOK))) return resp({ erro: 'assinatura' }, 401);
-        const tipo = url.searchParams.get('type') || url.searchParams.get('topic'), id = url.searchParams.get('data.id'); if (!/^\w+$/.test(id || '')) return resp({ ok: true });
+        const tipo = url.searchParams.get('type') || url.searchParams.get('topic'), id = url.searchParams.get('data.id'); if (!/^\w+$/.test(id || '')) return resp({ ok: true }); const loja = url.searchParams.get('loja'); if (loja) { if (tipo === 'payment' && /^[\w-]{6,128}$/.test(loja)) await confereMp(env, loja, id); return resp({ ok: true }); }
         if (tipo === 'payment') { const p = await mp(env, '/v1/payments/' + id); if (p.status === 'approved' && p.currency_id === 'BRL') await credita(env, String(p.id), p.external_reference, p.transaction_amount); }
         if (tipo === 'subscription_authorized_payment') { const a = await mp(env, '/authorized_payments/' + id); if (a.payment?.status === 'approved') { const s = await mp(env, '/preapproval/' + a.preapproval_id); await credita(env, String(a.payment.id), s.external_reference, a.transaction_amount); } }
         return resp({ ok: true });
