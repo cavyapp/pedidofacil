@@ -63,7 +63,7 @@ service cloud.firestore {
     function novoPedido(uid, id, p) {
       return id.matches('[a-z0-9]{12,40}') && p.id == id && p.uid == uid && p.st == 'novo' && p.criado == request.time
         && p.keys().hasOnly(['id', 'uid', 'slug', 'cod', 'st', 'nome', 'tel', 'tipo', 'bairro', 'bairroId', 'end', 'obs', 'itens', 'sub', 'taxa', 'desc', 'cupom', 'para', 'total', 'criado', 'pag', 'geo', 'km', 'troco', 'mesa', 'aten'])
-        && p.get('pag', 'pix') in ['pix', 'cartao', 'link', 'dinheiro', 'caixa', 'online'] && txt(p.get('mesa', ''), 4) && valor(p.get('troco', 0)) && txt(p.get('geo', ''), 40) && valor(p.get('km', 0))
+        && p.get('pag', 'pix') in ['pix', 'credito', 'debito', 'pixent', 'dinheiro', 'caixa', 'cartao'] && txt(p.get('mesa', ''), 4) && valor(p.get('troco', 0)) && txt(p.get('geo', ''), 40) && valor(p.get('km', 0))
         && txt(p.cod, 6) && txt(p.nome, 60) && p.nome.size() > 1 && txt(p.tel, 15) && p.tipo in ['entrega', 'retirada', 'mesa']
         && txt(p.bairro, 60) && txt(p.bairroId, 40) && txt(p.end, 240) && txt(p.obs, 400) && txt(p.cupom, 30) && txt(p.para, 16)
         && txt(p.itens, 20000) && valor(p.sub) && valor(p.taxa) && valor(p.desc) && valor(p.total)

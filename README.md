@@ -16,7 +16,7 @@ O Worker `pedidofacil-pay` (`worker.js` e `wrangler.toml`) cuida da assinatura n
 
 Segredos em Settings > Variables and secrets: `MP_TOKEN` (cobra a assinatura) e `FIREBASE_SA` (banco). Os preços ficam em `config.js` e em `worker.js`: mude nos dois.
 
-**Pagamento dos pedidos**: cada loja liga a própria conta em Configurações > Pagamentos. A InfinitePay já funciona, com o nome de usuário e a API Key da loja. Para o Mercado Pago aparecer, faltam `MP_ID` e `MP_SECRET` (número e Client Secret da aplicação) e a URL de redirecionamento `https://pedidofacil-pay.cavy-suporte.workers.dev/loja/volta` na aplicação. A conta de cada loja fica no KV em `conta/{uid}`, cifrada com `FIREBASE_SA`: se trocar essa chave, as lojas precisam ligar de novo. Os avisos nunca são aceitos sem perguntar para a empresa, e `pagtos/` impede usar um pagamento em dois pedidos.
+**Pagamento dos pedidos**: Pix com a chave da loja na hora do pedido, ou crédito, débito, Pix e dinheiro na entrega ou na retirada. O dinheiro não passa pelo app. As rotas `/loja/*`, `/pagar` e `/pago` do Worker não são mais usadas.
 
 **Leituras**: a loja do cliente vem de uma cópia pública no Worker (`/c/{link}` por 1 minuto, `/f/...` para fotos). Se ela falhar, lê direto do Firestore. O painel usa sempre o banco.
 
