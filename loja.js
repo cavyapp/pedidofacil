@@ -1,5 +1,5 @@
 /* A loja que o cliente abre pelo link. */
-import { $, $$, esc, id, cent, brl, dig, wa, imgOk, tema, ic, icWa, marca, aviso, copiar, num, norm, clone, hash, dm, acesso, acessoForm, acessoClique, focaAcesso, modal } from './util.js';
+import { $, $$, esc, id, cent, brl, dig, wa, imgOk, tema, ic, icWa, marca, aviso, copiar, num, norm, clone, hash, dm, acesso, acessoForm, acessoClique, focaAcesso, modal, FORMATOS, SITE } from './util.js';
 import { porCep, porGps } from './lugar.js';
 import { SERVICO_URL } from './config.js';
 import { DEMO } from './dados.js';
@@ -46,8 +46,8 @@ function desenha() {
   app().innerHTML = `<header class="fachada ${L.capa ? 'cc' : ''}">${L.capa ? foto({ id: 'capa', foto: L.capa }, 'capa') : ''}<div class="fin">${logo(92)}<h1>${esc(L.nome || 'Sua loja')}</h1>${L.bio ? `<p class="lbio">${esc(L.bio)}</p>` : ''}<p class="linfo">${situacao()}<span>${esc(a.msg)}</span>${L.entrega?.on ? `<span>Entrega em ${esc(L.entrega.tempo || '40 a 60 min')}</span>` : ''}${L.retirada?.on ? `<span>Retirada em ${esc(L.retirada.tempo || '20 min')}</span>` : ''}</p>${L.wpp ? `<a class="wa" href="${wa(L.wpp)}" target="_blank" rel="noopener" aria-label="Falar pelo WhatsApp">${icWa()}</a>` : ''}</div></header>
 <div class="loja">${bn.length ? `<div class="banners" tabindex="0" aria-label="Destaques">${bn.map((b) => `<button class="banner ${b.foto ? 'cf' : ''}" data-l="${b.link ? 'item' : 'nada'}" data-i="${esc(b.link || '')}">${foto(b, 'bf')}<span class="bt"><b>${esc(b.titulo)}</b>${b.texto ? `<i>${esc(b.texto)}</i>` : ''}</span></button>`).join('')}</div>` : ''}
 <div class="lbarra"><nav class="lcats" aria-label="Categorias">${cats().map((c) => `<button data-l="cat" data-i="${esc(c)}">${esc(c)}</button>`).join('')}</nav>${L.itens.length > 7 ? `<label class="busca">${ic('busca', 19)}<input id="lbusca" type="search" placeholder="Buscar" aria-label="Buscar no cardápio" value="${esc(busca)}"></label>` : ''}</div>
-<main id="lista" class="f-${['vitrine', 'revista', 'cardapio'].includes(L.formato) ? L.formato : 'vitrine'}">${lista()}</main>
-<footer class="lpe"><button class="btn sec p" data-l="acesso">${ic('acesso', 19)}Letra, tema e acessibilidade</button><span>${marca(20)} Feito com Pedido Fácil</span><small>by cavyapp</small></footer></div>
+<main id="lista" class="f-${Object.hasOwn(FORMATOS, L.formato) ? L.formato : 'vitrine'}">${lista()}</main>
+<footer class="lpe"><button class="btn sec p" data-l="acesso">${ic('acesso', 19)}Letra, tema e acessibilidade</button><a class="feito" href="${SITE}" target="_blank" rel="noopener"><span>${marca(26)}<b>Feito com Pedido Fácil</b></span><small>by cavyapp</small></a></footer></div>
 ${n ? `<button class="btn flut" data-l="sacola">${ic('sacola', 22)}<span>${n} ${n === 1 ? 'item' : 'itens'}</span><b>${brl(t.total)}</b></button>` : ''}`;
   fotos();
 }
