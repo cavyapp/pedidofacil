@@ -22,3 +22,6 @@ html{scroll-behavior:smooth}
 .v-bl{grid-template-columns:minmax(0,.72fr) minmax(0,1.28fr);align-items:center;gap:56px}.v-bl.inv{grid-template-columns:minmax(0,1.28fr) minmax(0,.72fr)}.v-bl.inv .v-tx{order:2}.v-tx h2{font-size:clamp(34px,3.6vw,46px)}}
 @media(max-width:600px){.v-grade{grid-template-columns:1fr 1fr;gap:28px 18px}.v-grade p{font-size:15px}.v-cena .v-pc{width:100%}.v-cena .v-cel{width:34%;right:-6px;bottom:0}.v-cena{padding-bottom:90px}.v-cta .btn{flex:1 1 100%}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+
+/* ocupa a tela inteira, do celular ao monitor grande */
+@media(min-width:1000px){.v-l{max-width:none;padding:0 clamp(24px,4.5vw,84px)}}@media(min-width:1500px){.venda{zoom:1.12}}@media(min-width:1750px){.venda{zoom:1.24}}@media(min-width:2100px){.venda{zoom:1.45}}@media(min-width:2500px){.venda{zoom:1.7}}

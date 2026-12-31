@@ -77,7 +77,18 @@ export const fatorDe = (o) => +o?.fator > 0 ? +o.fator : 1;
 export const fatorBase = (i) => { const g = grupoTam(i); return g ? fatorDe(g.ops.find((o) => !(+o.preco > 0))) : 1; };
 export const fatorPedido = (i, ops) => { const g = grupoTam(i); return g ? fatorDe(g.ops.find((o) => (ops || []).some((x) => x.g === g.id && x.o === o.id))) : 1; };
 /* pagamento */
-export const PAGS = { pix: 'Pix', link: 'Cartão pelo link', cartao: 'Cartão na maquininha', dinheiro: 'Dinheiro' };
+export const PAGS = { pix: 'Pix', link: 'Cartão pelo link', cartao: 'Cartão na maquininha', dinheiro: 'Dinheiro', caixa: 'No caixa', online: 'Pix ou cartão online' };
+export const NA_HORA = ['cartao', 'dinheiro', 'caixa']; // paga na entrega, na retirada ou no caixa
+/* custos operacionais: contas do mês e equipe. 61% = encargos e provisões de quem paga INSS patronal (a tela explica a conta) */
+export const ENCARGO = 61;
+export const custoPessoa = (p) => cent((+p.sal || 0) * (1 + (+p.enc || 0) / 100) + (+p.ben || 0));
+export function custoFixo(f) { const contas = cent((f?.l || []).reduce((s, x) => s + (+x.v || 0), 0)), equipe = cent((f?.eq || []).reduce((s, p) => s + custoPessoa(p), 0)); return { contas, equipe, total: cent(contas + equipe), dia: (contas + equipe) * 12 / 365 }; }
+/* leve também: os itens marcados pela loja; sem nenhum marcado, os mais em conta das categorias que ainda não estão na sacola */
+export function leveTambem(itens, sac, sub, antec = 0) {
+  const tem = new Set(sac.map((l) => l.id)), cats = new Set(itens.filter((i) => tem.has(i.id)).map((i) => i.cat)), pode = itens.filter((i) => i.on !== false && !tem.has(i.id) && !(+i.antec > antec));
+  if (itens.some((i) => i.sug)) return pode.filter((i) => i.sug).slice(0, 3);
+  const vis = new Set(); return pode.filter((i) => !cats.has(i.cat) && +i.preco > 0 && i.preco <= Math.max(15, sub * 0.6)).sort((a, b) => a.preco - b.preco).filter((i) => !vis.has(i.cat) && vis.add(i.cat)).slice(0, 3);
+}
 export const linkOk = (u) => { try { const x = new URL(String(u || '').trim()); return x.protocol === 'https:' && x.hostname.includes('.') && !x.username ? x.href : ''; } catch { return ''; } };
 export function unitario(item, ops) { return cent((+item.preco || 0) + ops.reduce((s, o) => s + (+o.preco || 0), 0)); }
 export function desconto(c, sub, taxa) { // cupom: porcentagem, valor em reais ou entrega grátis
