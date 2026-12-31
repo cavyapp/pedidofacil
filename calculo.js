@@ -96,8 +96,9 @@ export const fatorDe = (o) => +o?.fator > 0 ? +o.fator : 1;
 export const fatorBase = (i) => { const g = grupoTam(i); return g ? fatorDe(g.ops.find((o) => !(+o.preco > 0))) : 1; };
 export const fatorPedido = (i, ops) => { const g = grupoTam(i); return g ? fatorDe(g.ops.find((o) => (ops || []).some((x) => x.g === g.id && x.o === o.id))) : 1; };
 /* pagamento */
-export const PAGS = { pix: 'Pix', link: 'Cartão pelo link', cartao: 'Cartão na maquininha', dinheiro: 'Dinheiro', caixa: 'No caixa', online: 'Pix ou cartão online' };
-export const NA_HORA = ['cartao', 'dinheiro', 'caixa']; // paga na entrega, na retirada ou no caixa
+export const PAGS = { pix: 'Pix', credito: 'Cartão de crédito', debito: 'Cartão de débito', pixent: 'Pix ao receber', dinheiro: 'Dinheiro', caixa: 'No caixa', cartao: 'Cartão', link: 'Cartão pelo link', online: 'Pix ou cartão online' }; // os três últimos são de pedidos antigos
+export const NA_HORA = ['credito', 'debito', 'pixent', 'dinheiro', 'caixa', 'cartao']; // paga na entrega, na retirada ou no caixa
+export const FORMA = { credito: 'no cartão de crédito', debito: 'no cartão de débito', pixent: 'com Pix', dinheiro: 'em dinheiro', caixa: 'no caixa', cartao: 'no cartão' };
 /* custos operacionais: contas do mês e equipe. 61% = encargos e provisões de quem paga INSS patronal (a tela explica a conta) */
 export const ENCARGO = 61;
 export const custoPessoa = (p) => cent((+p.sal || 0) * (1 + (+p.enc || 0) / 100) + (+p.ben || 0));
