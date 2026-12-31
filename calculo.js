@@ -70,6 +70,15 @@ export function aberta(l, agora = new Date()) {
 export function falta(item, esc) { // primeiro grupo que ainda não atende ao mínimo
   return (item.grupos || []).find((g) => { const n = (esc[g.id] || []).length; return n < Math.min(+g.min || 0, g.ops.filter((o) => o.on !== false).length); });
 }
+/* tamanhos: um grupo especial (tam). O preço do item é o do menor; cada tamanho guarda a diferença.
+   fator diz quanto da receita o tamanho usa: 1 = a receita normal, 2 = o dobro. */
+export const grupoTam = (i) => (i.grupos || []).find((g) => g.tam);
+export const fatorDe = (o) => +o?.fator > 0 ? +o.fator : 1;
+export const fatorBase = (i) => { const g = grupoTam(i); return g ? fatorDe(g.ops.find((o) => !(+o.preco > 0))) : 1; };
+export const fatorPedido = (i, ops) => { const g = grupoTam(i); return g ? fatorDe(g.ops.find((o) => (ops || []).some((x) => x.g === g.id && x.o === o.id))) : 1; };
+/* pagamento */
+export const PAGS = { pix: 'Pix', link: 'Cartão pelo link', cartao: 'Cartão na maquininha', dinheiro: 'Dinheiro' };
+export const linkOk = (u) => { try { const x = new URL(String(u || '').trim()); return x.protocol === 'https:' && x.hostname.includes('.') && !x.username ? x.href : ''; } catch { return ''; } };
 export function unitario(item, ops) { return cent((+item.preco || 0) + ops.reduce((s, o) => s + (+o.preco || 0), 0)); }
 export function desconto(c, sub, taxa) { // cupom: porcentagem, valor em reais ou entrega grátis
   if (!c || sub < (+c.min || 0)) return 0;
