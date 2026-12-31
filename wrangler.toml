@@ -1,0 +1,12 @@
+name = "pedidofacil-pay"
+main = "worker.js"
+compatibility_date = "2026-06-01"
+
+[vars]
+SITE = "https://pedidofacil.cavyapp.com.br"
+PROJETO = "cavy-pedido-facil"
+
+# Segredos: nunca neste arquivo. Cadastre no Cloudflare com `npx wrangler secret put NOME`:
+#   MP_TOKEN        Access Token de produção do Mercado Pago
+#   MP_WEBHOOK      assinatura secreta do webhook do Mercado Pago
+#   GOOGLE_CONTA    o arquivo .json inteiro da conta de serviço do Firebase
