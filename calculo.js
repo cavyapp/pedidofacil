@@ -54,6 +54,25 @@ export function gasto(receita, un, insumos, receitas, vistos = []) {
   return out;
 }
 
+/* estoque: cada mudança fica anotada no próprio cadastro (k: entrada, venda, perda, conta, volta); as vendas do mesmo dia viram uma linha só */
+export const r3 = (v) => Math.round(v * 1000) / 1000;
+export function mexeEst(x, k, q, d, t = Date.now()) {
+  const est = Math.max(0, r3((+x.est || 0) + q)), real = k === 'conta' ? r3(q) : r3(est - (+x.est || 0)), m = [...(x.mov || [])], u = m.at(-1);
+  if (u && u.k === k && u.d === d && (k === 'venda' || k === 'volta')) m[m.length - 1] = { ...u, q: r3(u.q + real), s: est, t }; else m.push({ d, t, k, q: real, s: est });
+  return { ...x, est, mov: m.slice(-40) };
+}
+// quantos dias o que tem agora aguenta, pelo ritmo das últimas duas semanas; null quando ainda não dá para saber
+export function duraDias(x, agora = Date.now()) {
+  const v = (x.mov || []).filter((m) => m.k === 'venda' && m.t > agora - 14 * 864e5); if (v.length < 2 || !(x.est > 0)) return null;
+  const dias = Math.max(1, Math.round((agora - v[0].t) / 864e5) + 1), g = -v.reduce((s, m) => s + m.q, 0); return g > 0 ? Math.floor(x.est / (g / dias)) : null;
+}
+// quantas unidades do item dá para fazer com os insumos que a loja controla
+export function daPara(item, insumos, receitas) {
+  const g = gasto(receitas.find((x) => x.id === item.receita), fatorBase(item), insumos, receitas); let n = Infinity, falta = '';
+  for (const i of insumos) if (i.est != null && g[i.id] > 0) { const q = Math.floor(i.est / g[i.id] + 1e-9); if (q < n) { n = q; falta = i.nome; } }
+  return n === Infinity ? null : { n, falta };
+}
+
 /* ---------- loja ---------- */
 const min = (h) => { const [a, b] = String(h || '0:0').split(':').map(Number); return a * 60 + (b || 0); };
 export function aberta(l, agora = new Date()) {
