@@ -62,12 +62,23 @@ function desenha() {
   const bn = (L.banners || []).filter((b) => (!b.de || b.de <= h) && (!b.ate || b.ate >= h));
   const t = totais(sac), n = sac.reduce((s, l) => s + l.qtd, 0);
   app().innerHTML = `<header class="fachada ${L.capa ? 'cc' : ''}">${L.capa ? foto({ id: 'capa', foto: L.capa }, 'capa') : ''}<div class="fin">${logo(92)}<h1>${esc(L.nome || 'Sua loja')}</h1>${L.bio ? `<p class="lbio">${esc(L.bio)}</p>` : ''}${MESA ? `<p class="mesa">Mesa ${MESA}</p>` : ''}<p class="linfo">${situacao()}<span>${esc(a.msg)}</span>${L.aval?.n ? `<span aria-label="Nota ${esc(L.aval.m)} de 5, ${+L.aval.n} avaliações">★ ${String(L.aval.m).replace('.', ',')} (${+L.aval.n})</span>` : ''}${MESA ? '' : L.entrega?.on ? `<span>Entrega em ${esc(L.entrega.tempo || '40 a 60 min')}</span>` : ''}${!MESA && L.retirada?.on ? `<span>Retirada em ${esc(L.retirada.tempo || '20 min')}</span>` : ''}</p>${L.wpp ? `<a class="wa" href="${wa(L.wpp)}" target="_blank" rel="noopener" aria-label="Falar pelo WhatsApp">${icWa()}</a>` : ''}</div></header>
-<div class="loja">${bn.length ? `<div class="banners" tabindex="0" aria-label="Destaques">${bn.map((b) => `<button class="banner ${b.foto ? 'cf' : ''}" data-l="${b.link ? 'item' : 'nada'}" data-i="${esc(b.link || '')}">${foto(b, 'bf')}<span class="bt"><b>${esc(b.titulo)}</b>${b.texto ? `<i>${esc(b.texto)}</i>` : ''}</span></button>`).join('')}</div>` : ''}
+<div class="loja">${deNovo()}${bn.length ? `<div class="banners" tabindex="0" aria-label="Destaques">${bn.map((b) => `<button class="banner ${b.foto ? 'cf' : ''}" data-l="${b.link ? 'item' : 'nada'}" data-i="${esc(b.link || '')}">${foto(b, 'bf')}<span class="bt"><b>${esc(b.titulo)}</b>${b.texto ? `<i>${esc(b.texto)}</i>` : ''}</span></button>`).join('')}</div>` : ''}
 <div class="lbarra"><nav class="lcats" aria-label="Categorias">${cats().map((c) => `<button data-l="cat" data-i="${esc(c)}">${esc(c)}</button>`).join('')}</nav>${L.itens.length > 7 ? `<label class="busca">${ic('busca', 19)}<input id="lbusca" type="search" placeholder="Buscar" aria-label="Buscar no cardápio" value="${esc(busca)}"></label>` : ''}</div>
 <main id="lista" class="f-${Object.hasOwn(FORMATOS, L.formato) ? L.formato : 'vitrine'}">${lista()}</main>
 <footer class="lpe"><button class="btn sec p" data-l="acesso">${ic('acesso', 19)}Letra, tema e acessibilidade</button><a class="feito" href="${SITE}" target="_blank" rel="noopener"><span>${marca(26)}<b>Feito com Pedido Fácil</b></span><small>by cavyapp</small></a></footer></div>
 ${n ? `<button class="btn flut" data-l="sacola">${ic('sacola', 22)}<span>${n} ${n === 1 ? 'item' : 'itens'}</span><b>${brl(t.total)}</b></button>` : ''}`;
   fotos();
+}
+// pedir de novo: o último pedido fica guardado no aparelho do cliente e volta com os preços de agora
+function ultimo() { let u = null; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (!k.startsWith(K() + ':p:')) continue; const p = JSON.parse(localStorage.getItem(k)); if (p?.itens?.length && (!u || p.criado > u.criado)) u = p; } } catch { /* sem memória */ } return u; }
+function deNovo() {
+  if (PREVIA || sac.length) return ''; const u = ultimo(), l = (u?.itens || []).filter((x) => L.itens.some((i) => i.id === x.id && i.on !== false && !(MESA && i.antec > 0))); if (!l.length) return '';
+  return `<section class="cart rep"><div><h2>Pedir de novo</h2><p class="sub">${l.slice(0, 3).map((x) => `${+x.qtd}x ${esc(x.nome)}`).join(', ')}${l.length > 3 ? ` e mais ${l.length - 3}` : ''}</p></div><button class="btn p" data-l="denovo" data-i="${esc(u.id)}">${ic('sacola', 18)}Pedir</button></section>`;
+}
+function repete(p) {
+  sac = clone(p.itens).map((l) => ({ id: l.id, nome: l.nome, qtd: Math.min(50, Math.max(1, +l.qtd || 1)), unit: 0, ops: l.ops || [], obs: l.obs || '' })); const n = sac.length, ops = sac.reduce((s, l) => s + l.ops.length, 0); arruma(); guarda(':sac', sac);
+  para?.(); ped = null; history.pushState({}, '', casa()); desenha(); scrollTo(0, 0);
+  if (!sac.length) return aviso('Esses itens não estão no cardápio agora.', 4000); telaFechar(); if (sac.length < n) aviso('Um item do último pedido não está mais disponível. Confira sua sacola.', 4500); else if (sac.reduce((s, l) => s + l.ops.length, 0) < ops) aviso('Uma das opções mudou. Confira sua sacola.', 4500);
 }
 const cats = () => [...new Set([...(L.cats || []), ...L.itens.map((i) => i.cat)])].filter((c) => c && L.itens.some((i) => i.cat === c));
 function lista() {
@@ -169,7 +180,9 @@ function textoPedido(p, cod) {
     'Pagamento: ' + (FORMA[p.pag] ? FORMA[p.pag] + (p.pag === 'caixa' ? '' : `, na ${p.tipo === 'entrega' ? 'entrega' : 'retirada'}`) : 'Pix') + (p.troco ? `. Troco para ${brl(p.troco)}` : ''),
     p.tipo === 'entrega' ? `Entregar em: ${p.end}, ${p.bairro}` : p.mesa ? `Mesa ${p.mesa}` : 'Vou retirar no local', p.obs ? `Obs.: ${p.obs}` : ''].filter((x, i, a) => x !== '' || (i && a[i - 1] !== '')).join('\n').replace(/\n{3,}/g, '\n\n');
 }
-function acompanha(novo) { para?.(); st = null; AV = { n: 0, txt: '' }; telaPedido(); para = B.status(ped.id, (s) => { st = s; telaPedido(); }); }
+function acompanha(novo) { para?.(); st = null; AV = { n: 0, txt: '' }; telaPedido(); para = B.status(ped.id, (s) => { st = s; if (s?.itens) ajustado(s); telaPedido(); }); }
+// a loja mudou os itens do pedido: a página do cliente segue o que ela gravou
+function ajustado(s) { let i; try { i = JSON.parse(s.itens); } catch { return; } if (!Array.isArray(i)) return; ped = { ...ped, itens: i, sub: +s.sub || 0, taxa: +s.taxa || 0, desc: +s.desc || 0, total: +s.total || 0, mudou: true }; if (!(ped.troco > ped.total)) delete ped.troco; if (ped.criado) guarda(':p:' + ped.id, ped); }
 const avaliar = (p, s) => s !== 'fim' || !L.aval?.on || !p.itens ? '' : st?.av ? '<section class="cart"><h2>Obrigado pela avaliação!</h2><p class="sub">Ela ajuda a loja a melhorar.</p></section>' : `<section class="cart" id="aval"><h2>Como foi seu pedido?</h2><div class="estr" role="radiogroup" aria-label="Nota de 1 a 5">${[1, 2, 3, 4, 5].map((n) => `<button role="radio" aria-checked="${AV.n === n}" aria-label="${n} de 5" data-l="nota" data-i="${n}" class="${n <= AV.n ? 'on' : ''}">★</button>`).join('')}</div>${AV.n ? `<label class="cp">Quer contar mais? (opcional)<textarea id="avtxt" maxlength="300" rows="2">${esc(AV.txt)}</textarea></label><button class="btn" data-l="avalia">Enviar avaliação</button>` : ''}<p class="nota">Só a loja vê o seu comentário.</p></section>`;
 function telaPedido() {
   const p = ped, s = st?.st || 'novo', pago = !!st?.pago, mesa = p.tipo === 'mesa', ret = p.tipo === 'retirada', cod = p.cod || st?.cod || '', car = NA_PORTA.includes(p.pag), din = p.pag === 'dinheiro', mq = ['credito', 'debito', 'cartao'].includes(p.pag);
@@ -178,10 +191,11 @@ function telaPedido() {
   const zap = (t) => L.wpp && !mesa ? `<a class="btn ${car ? '' : 'sec'}" href="${wa(L.wpp, textoPedido(p, cod))}" target="_blank" rel="noopener"><span class="wa p">${icWa(18)}</span>${t}</a><p class="nota">A mensagem abre pronta. É só tocar em enviar.</p>` : '';
   app().innerHTML = `<div class="loja ped"><header class="ltopo">${logo(48)}<div class="lnome"><h1>${esc(L.nome)}</h1><p>Pedido ${esc(cod)}${p.para ? ` para ${dm(p.para)} às ${esc(p.para.slice(11))}` : ''}</p></div></header>
 ${s === 'cancelado' ? `<div class="faixa er">${ic('alerta')}<span>Este pedido foi cancelado. ${L.wpp ? 'Fale com a loja pelo WhatsApp se precisar.' : ''}</span></div>` : ''}
+${p.mudou && !['fim', 'cancelado'].includes(s) ? `<p class="faixa">${ic('lapis')}<span><b>A loja ajustou seu pedido.</b> Confira os itens e o total abaixo.</span></p>` : ''}
 <div class="pcols">${avaliar(p, s)}${s === 'novo' && p.total && pago ? `<section class="cart"><p class="faixa ok">${ic('ok')}<span><b>Pagamento confirmado</b></span></p><p class="vgr">${brl(p.total)}</p><p>A loja já recebeu seu pedido.</p></section>` : s === 'novo' && p.total && car ? `<section class="cart"><p class="sub">Pague ${p.pag === 'caixa' ? 'no caixa, quando terminar' : `${FORMA[p.pag] || ''} ${ret ? 'na retirada' : 'na entrega'}`}</p><p class="vgr">${brl(p.total)}</p><p>${p.pag === 'caixa' ? `Diga que é da mesa ${esc(p.mesa || '')}.` : din ? (p.troco ? `Troco para ${brl(p.troco)}: <b>${brl(p.troco - p.total)}</b>.` : 'Sem troco.') : !mq ? 'Você paga quando receber o pedido.' : (ret ? 'A maquininha está na loja.' : 'O entregador leva a maquininha.') + (L.cartao?.txt ? ' ' + esc(L.cartao.txt) : '')}</p>${p.pag === 'pixent' && L.pix?.chave ? `<button class="btn sec" data-l="copia">${ic('copiar')}Copiar código Pix</button><p class="nota">Guarde para usar quando receber.</p>` : ''}${zap('Enviar pedido pelo WhatsApp')}</section>` : s === 'novo' && p.total ? `<section class="cart"><p class="sub">${px ? 'Falta só o Pix' : 'Falta combinar o pagamento'}</p><p class="vgr">${brl(p.total)}</p>${px ? `<div class="qr" role="img" aria-label="QR Code do Pix">${qrSvg(px)}</div><button class="btn" data-l="copia">${ic('copiar')}Copiar código Pix</button><p class="nota">No app do banco, escolha Pix copia e cola.${L.pix.nome ? ` Confira se o nome é <b>${esc(L.pix.nome)}</b>.` : ''}</p>` : '<p class="faixa av">Combine o pagamento com a loja pelo WhatsApp.</p>'}${zap('Enviar pedido e comprovante')}</section>` : ''}
 <section class="cart"><h2>Acompanhe</h2><ol class="pas">${E.map((x, k) => `<li class="${s === 'cancelado' ? '' : k < at || (k === at && s === 'fim') ? 'ok' : k === at ? 'on' : ''}"><i>${k < at || (k === at && s === 'fim') ? ic('ok', 14, 3) : ''}</i><div><b>${x[1]}</b>${k === at && x[2] && s !== 'cancelado' ? `<span>${esc(x[2])}</span>` : ''}</div></li>`).join('')}</ol><p class="nota">Esta página se atualiza sozinha. Guarde o link.</p></section>
 ${p.itens ? `<section class="cart"><h2>O que você pediu</h2>${p.itens.map((l) => `<div class="sl"><div><b>${+l.qtd}x ${esc(l.nome)}</b>${l.ops?.length ? `<span>${l.ops.map((o) => esc(o.nome)).join(', ')}</span>` : ''}${l.obs ? `<span>${esc(l.obs)}</span>` : ''}</div><b>${brl(l.unit * l.qtd)}</b></div>`).join('')}${p.taxa ? `<div class="tot"><span>Entrega</span><b>${brl(p.taxa)}</b></div>` : ''}${p.desc ? `<div class="tot"><span>Desconto</span><b>− ${brl(p.desc)}</b></div>` : ''}<div class="tot gr"><span>Total</span><b>${brl(p.total)}</b></div></section>` : ''}</div>
-<button class="btn sec" data-l="volta">Voltar para a loja</button></div>`;
+${p.itens && ['fim', 'cancelado'].includes(s) ? `<button class="btn" data-l="denovo" data-i="${esc(p.id)}">${ic('sacola')}Pedir de novo</button>` : ''}<button class="btn sec" data-l="volta">Voltar para a loja</button></div>`;
 }
 
 
@@ -207,6 +221,7 @@ function eventos() {
     }
     if (a === 'mai' || a === 'men') { const l = sac[+i]; l.qtd = Math.min(50, l.qtd + (a === 'mai' ? 1 : -1)); if (l.qtd < 1) sac.splice(+i, 1); if (!PREVIA) guarda(':sac', sac); if (passo) { if (!sac.length) { fecha(); return desenha(); } return telaFechar(); } return desenha(); }
     if (a === 'sacola') { if (PREVIA) return aviso('Esta é só uma prévia.'); abreSacola(); return; }
+    if (a === 'denovo') { const p = ped?.id === i ? ped : pega(':p:' + i); return p?.itens && repete(p); }
     if (a === 'cupom') return usaCupom();
     if (a === 'tiracupom') { cupom = null; return telaFechar(); }
     if (a === 'envia') return envia();

@@ -42,6 +42,7 @@ function demo() {
     doDia: (d, f) => ouvir('hist:' + d, (o) => f(Object.values(o)), {}),
     async historico(de) { return chaves().filter((k) => k.startsWith(K + 'hist:') && k.slice(-10) >= de && k.slice(-10) < ymd()).flatMap((k) => Object.values(ler(k.slice(K.length)) || {})); },
     async mudarPedido(p, m) { const o = ler('c:pedidos') || {}, n = { ...p, ...m }; if (ACABOU.includes(m.st)) { por('hist:' + ymd(), { ...(ler('hist:' + ymd()) || {}), [p.id]: n }); delete o[p.id]; } else o[p.id] = n; por('c:pedidos', o); if (m.st) por('st:' + p.id, { ...(ler('st:' + p.id) || {}), st: m.st }); },
+    async editar(p, x) { const o = ler('c:pedidos') || {}; if (!o[p.id]) throw new Error('Este pedido já foi encerrado.'); o[p.id] = { ...o[p.id], ...x }; por('c:pedidos', o); por('st:' + p.id, { ...(ler('st:' + p.id) || {}), itens: JSON.stringify(x.itens.map((l) => ({ ...l, obs: '' }))), sub: x.sub, taxa: p.taxa, desc: x.desc, total: x.total }); },
     trabalha(u) { emp = !!u; }, async convites() { return ler('convite') || []; }, async equipe() { return Object.values(ler('c:equipe') || {}); }, async poeEquipe(o) { por('c:equipe', { ...(ler('c:equipe') || {}), [o.email]: { ...o, uid: 'demo' } }); }, async tiraEquipe(o) { const e = ler('c:equipe') || {}; delete e[o.email]; por('c:equipe', e); },
     async marcaHist(p, m) { const k = 'hist:' + ymd(new Date(p.em_fim || p.criado)), h = ler(k) || {}; if (h[p.id]) { h[p.id] = { ...h[p.id], ...m }; por(k, h); } },
     status: (id, f) => ouvir('st:' + id, f, null),

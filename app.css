@@ -93,6 +93,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--c);width:22px;height:2
 #gaveta.item h2{font-size:25px;line-height:1.2;font-weight:800;letter-spacing:-.02em;padding-right:48px}.preco{font-size:19px;font-weight:800;margin-top:-10px}
 .grp legend{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;font-size:17px}.opc{display:flex;align-items:center;gap:12px;min-height:48px;border-bottom:1px solid var(--ln);cursor:pointer;font-weight:500}.opc span{flex:1}.opc i{font-style:normal;color:var(--mut);white-space:nowrap}.opc input{order:3}.opc:has(:disabled){opacity:.5}
 .tipo{display:flex;gap:10px;flex-wrap:wrap}.tipo legend{font-size:17px;font-weight:700;margin-bottom:9px;float:left;width:100%}.tipo label{flex:1 1 140px;display:flex;gap:10px;border:1px solid var(--ln2);border-radius:16px;padding:13px;cursor:pointer;font-size:13.5px;color:var(--mut)}.tipo label b{display:block;font-size:15px;color:var(--tx)}.tipo label:has(:checked){border-color:var(--c);box-shadow:inset 0 0 0 1px var(--c)}
+.rep{flex-direction:row!important;align-items:center;justify-content:space-between;margin:16px 0 14px}.rep>div{min-width:0}.rep .btn{flex:none}
 .cart{background:var(--card);border:1px solid var(--ln);border-radius:22px;padding:18px;display:flex;flex-direction:column;gap:12px}.cart h2{font-size:18px;font-weight:700;line-height:1.3}
 .ped{max-width:900px;padding-top:22px;display:flex;flex-direction:column;gap:16px;padding-bottom:40px}.pcols{display:grid;gap:14px}.vgr{font-size:44px;font-weight:800;letter-spacing:-.03em;line-height:1.1}
 .qr{background:#fff;border-radius:16px;width:220px;align-self:center}.qr svg{width:100%;height:auto;display:block}
@@ -230,3 +231,5 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--c)}
 #vivo b{white-space:nowrap}
 /* aplicativo instalado no celular: quem rola é o painel, e não a página. Assim nada passa por trás da hora e da bateria */
 @media (display-mode:standalone) and (max-width:899px){body:has(.painel){overflow:hidden}#app:has(.painel){display:flex;flex-direction:column;height:calc(100dvh/var(--z,1))}#app>.painel{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain}}
+
+#gaveta .pe.pq{flex-wrap:wrap}#gaveta .pe.pq>.btn{flex:1 1 40%;min-width:0;white-space:nowrap}#gaveta .pe.pq>.btn:first-child{flex-basis:100%}

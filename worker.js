@@ -4,6 +4,7 @@
    POST /push/...   liga e desliga o aviso no aparelho       POST /admin    cópias de segurança (só o administrador)
    POST /loja/...   a loja liga a empresa que confirma o pagamento dos pedidos dela (InfinitePay ou Mercado Pago)
    POST /pagar      cria a cobrança de um pedido            POST /pago     confere se um pedido foi pago
+   POST /editar     a loja muda os itens de um pedido que já chegou
    GET  /c/{loja}   cópia pública do cardápio, 1 minuto     GET  /f/{uid}/{n}  fotos, que só mudam com a versão
    Toda madrugada: confere pagamentos e guarda uma cópia do banco no KV. */
 // digital_currency e consumer_credits: o crédito do próprio Mercado Pago, que parcela com juros altos; fica fora de todos os planos
@@ -25,7 +26,7 @@ export async function quemE(token, projeto) { // confere o login do Firebase
   if (cab.alg !== 'RS256' || c.aud !== projeto || c.iss !== 'https://securetoken.google.com/' + projeto || !(c.exp > t) || !(c.iat <= t + 300) || !c.sub) return null;
   const { keys } = await (await fetch('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com', { cf: { cacheTtl: 3600 } })).json(), jwk = keys.find((k) => k.kid === cab.kid); if (!jwk) return null;
   const k = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
-  return (await crypto.subtle.verify('RSASSA-PKCS1-v1_5', k, deb64(s), enc.encode(h + '.' + p))) ? { uid: c.sub, email: c.email, admin: c.email_verified === true && String(c.email).toLowerCase() === ADMIN } : null;
+  return (await crypto.subtle.verify('RSASSA-PKCS1-v1_5', k, deb64(s), enc.encode(h + '.' + p))) ? { uid: c.sub, email: c.email, mail: c.email_verified === true ? String(c.email || '').toLowerCase() : '', admin: c.email_verified === true && String(c.email).toLowerCase() === ADMIN } : null;
 }
 let tk = { ate: 0 };
 async function google(env) {
@@ -99,8 +100,8 @@ async function cobra(env, origem, id) {
     x.url = r.j.url || r.j.checkout_url || r.j.link || ''; if (!/^https:\/\/([\w-]+\.)*infinitepay\.io\//.test(x.url)) throw new Error('infinitepay link ' + r.s);
   } else {
     const base = { external_reference: `pd|${s.uid}|${id}`, notification_url: `${origem}/webhook?loja=${s.uid}&source_news=webhooks` };
-    if (p.pag === 'pix') { j = await mp(env, '/v1/payments', { ...base, transaction_amount: p.total, description: 'Pedido ' + p.cod, payment_method_id: 'pix', payer: { email: `pedido-${id}@cavyapp.com.br`, first_name: p.nome.split(' ')[0] } }, id, c.at); x.qr = j.point_of_interaction?.transaction_data?.qr_code || ''; x.pid = String(j.id); }
-    else { j = await mp(env, '/checkout/preferences', { ...base, items: [{ id, title: 'Pedido ' + p.cod, quantity: 1, unit_price: p.total, currency_id: 'BRL' }], back_urls: { success: volta, pending: volta, failure: volta }, auto_return: 'approved' }, id, c.at); x.url = j.init_point || ''; }
+    if (p.pag === 'pix') { j = await mp(env, '/v1/payments', { ...base, transaction_amount: p.total, description: 'Pedido ' + p.cod, payment_method_id: 'pix', payer: { email: `pedido-${id}@cavyapp.com.br`, first_name: p.nome.split(' ')[0] } }, `${id}-${Math.round(p.total * 100)}`, c.at); x.qr = j.point_of_interaction?.transaction_data?.qr_code || ''; x.pid = String(j.id); }
+    else { j = await mp(env, '/checkout/preferences', { ...base, items: [{ id, title: 'Pedido ' + p.cod, quantity: 1, unit_price: p.total, currency_id: 'BRL' }], back_urls: { success: volta, pending: volta, failure: volta }, auto_return: 'approved' }, `${id}-${Math.round(p.total * 100)}`, c.at); x.url = j.init_point || ''; }
     if (!x.qr && !x.url) throw new Error('mp sem cobrança');
   }
   await banco(env, ':commit', { writes: [grava(env, '/status/' + id, Object.fromEntries(Object.entries(x).filter(([, v]) => v).map(([k, v]) => [k, { stringValue: v }])), { exists: true })] });
@@ -116,6 +117,28 @@ async function confereMp(env, uid, pid, id) {
   const c = await leConta(env, uid); if (c?.t !== 'mp' || !/^\d+$/.test(pid)) return false; const g = await mp(env, '/v1/payments/' + pid, null, '', c.at), [app, u, ped] = String(g.external_reference).split('|');
   if (g.status !== 'approved' || g.currency_id !== 'BRL' || app !== 'pd' || u !== uid || !PED.test(ped) || (id && id !== ped)) return false; const p = await lePedido(env, uid, ped); if (!p || !(g.transaction_amount >= p.total - 0.01)) return false;
   return marca(env, uid, ped, g.transaction_amount, g.payment_method_id === 'pix' ? 'pix' : 'cartao', 'mp-' + pid);
+}
+
+/* ---------- mudar um pedido ----------
+   As regras do banco não deixam ninguém mexer nos itens; só este caminho deixa, para quem é da loja, e a soma é sempre refeita aqui. */
+const cent = (v) => Math.round((+v || 0) * 100 + 1e-7) / 100, txt = (v, n) => String(v ?? '').slice(0, n), preco = (v) => { const n = +v; if (!(n >= 0 && n <= 1e5)) throw new Error('preço'); return cent(n); };
+export function limpaItens(l) {
+  if (!Array.isArray(l) || !l.length || l.length > 60) return null;
+  try { return l.map((i) => { const q = Math.round(+i?.qtd); if (!(q >= 1 && q <= 50) || !i.id || !i.nome) throw new Error('item'); return { id: txt(i.id, 40), nome: txt(i.nome, 80), qtd: q, unit: preco(i.unit), obs: txt(i.obs, 200), ops: (Array.isArray(i.ops) ? i.ops : []).slice(0, 40).map((o) => ({ g: txt(o?.g, 40), o: txt(o?.o, 40), nome: txt(o?.nome, 60), preco: preco(o?.preco || 0) })) }; }); } catch { return null; }
+}
+async function papelDe(env, loja, u) { if (u.uid === loja) return 'dono'; if (!u.mail || u.mail.includes('/')) return ''; const r = await banco(env, '/equipe/' + encodeURIComponent(`${loja}_${u.mail}`)); return r?.ok ? val(r.j.fields.papel) || '' : ''; }
+async function edita(env, u, b) {
+  if (!PED.test(b.id || '') || !/^[\w-]{6,128}$/.test(b.loja || '')) return ['Pedido não encontrado.', 400]; const itens = limpaItens(b.itens); if (!itens) return ['Confira os itens do pedido.', 400];
+  const papel = await papelDe(env, b.loja, u); if (!['dono', 'total', 'loja', 'garcom'].includes(papel)) return ['Você não tem acesso a esta loja.', 403];
+  const cam = `/users/${b.loja}/pedidos/${b.id}`, [r, a] = await Promise.all([banco(env, cam), banco(env, '/assin/' + b.loja)]); if (!r?.ok) return ['Este pedido já foi encerrado.', 409];
+  const f = r.j.fields, g = a?.ok && a.j.fields; if (!g || val(g.bloq) || !(Date.parse(g.ate?.timestampValue || 0) > Date.now())) return ['A assinatura desta loja não está ativa.', 403];
+  if (!['novo', 'preparo', 'pronto'].includes(val(f.st))) return ['Este pedido já foi encerrado.', 409]; if (papel === 'garcom' && val(f.tipo) !== 'mesa') return ['O garçom só muda pedidos de mesa.', 403];
+  const taxa = cent(val(f.taxa)), sub = cent(itens.reduce((s, i) => s + i.unit * i.qtd, 0)), desc = val(f.desc) > 0 ? cent(Math.min(Math.max(0, +b.desc || 0), sub + taxa)) : 0, total = cent(sub + taxa - desc), n = (v) => ({ doubleValue: v }), j = (l) => ({ stringValue: JSON.stringify(l) });
+  if (JSON.stringify(itens).length > 20000) return ['O pedido ficou grande demais.', 400]; const troco = val(f.troco);
+  const muda = { itens: j(itens), sub: n(sub), desc: n(desc), total: n(total), era: n(val(f.era) ?? val(f.total)), ...(troco && !(troco > total) ? { troco: n(0) } : {}) };
+  // o cliente acompanha pela página do pedido, que não mostra observações. A cobrança antiga sai, porque o valor mudou
+  const st = grava(env, '/status/' + b.id, { itens: j(itens.map((i) => ({ ...i, obs: '' }))), sub: n(sub), taxa: n(taxa), desc: n(desc), total: n(total) }, { exists: true }); if (!val(f.pago)) st.updateMask.fieldPaths.push('url', 'qr', 'pid');
+  const c = await banco(env, ':commit', { writes: [grava(env, cam, muda, { updateTime: r.j.updateTime }), st] }); return c.ok ? [null, 200, total] : ['O pedido mudou agora há pouco. Abra de novo e tente outra vez.', 409];
 }
 
 /* ---------- cópia de segurança ---------- */
@@ -161,7 +184,7 @@ export default {
       const ft = url.pathname[1] === 'f', v = (url.searchParams.get('v') || '0').replace(/\D/g, '').slice(0, 16), r = await fetch(`https://firestore.googleapis.com/v1/projects/${env.PROJETO}/databases/(default)/documents/${ft ? 'fotos/' + pub[1].replace('/', '/p/') : 'lojas/' + pub[1]}?fields=fields&prettyPrint=false${ft ? '&quotaUser=v' + v : ''}`, { cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': ft ? 2592000 : 60, 404: 10, '500-599': 0 } } });
       return new Response(r.body, { status: r.status, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': env.SITE, Vary: 'Origin', 'Access-Control-Expose-Headers': 'X-Copia', 'X-Copia': r.headers.get('cf-cache-status') || '', 'Cache-Control': !r.ok ? 'no-store' : ft ? 'public, max-age=31536000, immutable' : 'public, max-age=30' } });
     }
-    if (req.method !== 'POST') return resp({ ok: true, v: 23, pagamento: !!(env.MP_TOKEN && env.FIREBASE_SA), copia: !!env.FIREBASE_SA, mploja: !!(env.MP_ID && env.MP_SECRET && env.FIREBASE_SA) });
+    if (req.method !== 'POST') return resp({ ok: true, v: 24, pagamento: !!(env.MP_TOKEN && env.FIREBASE_SA), copia: !!env.FIREBASE_SA, mploja: !!(env.MP_ID && env.MP_SECRET && env.FIREBASE_SA) });
     const corpo = async () => { const b = await req.json().catch(() => ({})); return [b, await quemE(b.idToken, env.PROJETO).catch(() => null)]; };
     try {
       if (url.pathname === '/checkout') {
@@ -173,6 +196,7 @@ export default {
         return resp({ url: await link(['digital_currency'], ['consumer_credits']).catch((e) => { console.error('crédito não excluído', e.message); return link([], []); }) });
       }
       if (url.pathname === '/conferir') { const [, u] = await corpo(); if (!u) return resp({ erro: 'login' }, 401); for (const p in PLANOS) await procura(env, 'external_reference=' + encodeURIComponent(`pf|${u.uid}|${p}`)); return resp({ ok: true }); }
+      if (url.pathname === '/editar') { const [b, u] = await corpo(); if (!u) return resp({ erro: 'login' }, 401); if (!env.FIREBASE_SA) return resp({ erro: 'O serviço ainda não foi ligado.' }, 400); const [erro, s, total] = await edita(env, u, b); return erro ? resp({ erro }, s) : resp({ ok: true, total }); }
       if (url.pathname.startsWith('/loja/')) {
         const [b, u] = await corpo(), a = url.pathname.slice(6); if (!u) return resp({ erro: 'login' }, 401); if (!env.FIREBASE_SA) return resp({ erro: 'O serviço ainda não foi ligado.' }, 400);
         if (a === 'estado') { const c = await leConta(env, u.uid); return resp({ t: c?.t || '', tag: c?.tag || '' }); }
