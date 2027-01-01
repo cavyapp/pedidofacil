@@ -51,7 +51,8 @@ async function credita(env, idPag, ref, valor) {
   const raiz = `projects/${env.PROJETO}/databases/(default)/documents`;
   for (let i = 0; i < 4; i++) {
     const a = await banco(env, '/assin/' + uid); if (a && !a.ok) throw new Error('assin ' + a.status); if (!a) return console.log('conta não existe', idPag);
-    const de = Date.parse(a.j.fields.ate?.timestampValue || 0), ate = somaMeses(Math.max(Date.now(), de), P.meses), u = await banco(env, '/users/' + uid), slug = u?.j.fields?.slug?.stringValue;
+    const de = Date.parse(a.j.fields.ate?.timestampValue || 0), // a assinatura mensal ganha 3 dias de folga: a cobrança seguinte pode cair horas depois do vencimento, e a loja não pode sair do ar
+      ate = Math.max(somaMeses(Math.max(Date.now(), de), P.meses), P.renova ? somaMeses(Date.now(), 1) + 3 * 864e5 : 0), u = await banco(env, '/users/' + uid), slug = u?.j.fields?.slug?.stringValue;
     const w = [
       { update: { name: `${raiz}/pagamentos/${idPag}`, fields: { uid: { stringValue: uid }, plano: { stringValue: plano }, valor: { doubleValue: valor }, em: { timestampValue: new Date().toISOString() } } }, currentDocument: { exists: false } },
       { update: { name: `${raiz}/assin/${uid}`, fields: { ate: { timestampValue: new Date(ate).toISOString() }, plano: { stringValue: 'pago' } } }, updateMask: { fieldPaths: ['ate', 'plano'] }, currentDocument: { updateTime: a.j.updateTime } }

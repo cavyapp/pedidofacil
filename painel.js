@@ -29,9 +29,12 @@ const restrito = () => !!EQ && EQ.papel !== 'total', pode = (v) => !EQ || (EQ.pa
 async function entraEquipe(c) {
   EQ = c; B.trabalha(c.uid); ver = c.papel === 'garcom' ? 'montar' : c.papel === 'loja' ? 'pedidos' : 'hoje'; if (c.papel === 'total') return carrega();
   const L = await B.loja(c.slug, 0); if (!L || L.on === false || (L.ate && L.ate < Date.now())) { $('#app').innerHTML = `<div class="centro">${marca(64)}<h1>Loja fora do ar</h1><p class="sub">Fale com quem administra ${esc(c.loja || 'a loja')}.</p><button class="btn sec p" data-a="sair">Sair</button></div>`; return; }
-  AS = { plano: '', ate: Infinity, bloq: false }; S.slug = c.slug; daLoja(L); COLS.forEach((k) => { pronto[k] = 1; }); pronto.cfg = 1; tema(S.cfg);
+  AS = { plano: '', ate: Infinity, bloq: false }; S.slug = c.slug; ljEm = Date.now(); daLoja(L); COLS.forEach((k) => { pronto[k] = 1; }); pronto.cfg = 1; tema(S.cfg);
   solta.push(B.abertos((v) => { avisaNovos(v); S.ab = v; juntaPed(); const n = !pronto.pedidos; pronto.pedidos = 1; n ? partida() : redesenha(); }, c.papel === 'garcom'));
 }
+// de tempos em tempos a equipe recebe o cardápio de agora: preço novo e item esgotado
+let ljEm = 0;
+async function revejaLoja() { if (Date.now() - ljEm < 3e5) return; ljEm = Date.now(); const L = await B.loja(S.slug, 0).catch(() => null); if (L?.itens && restrito()) { daLoja(L); redesenha(); } }
 // a equipe usa só o que a loja já mostra ao público: sem custo, receita ou salário
 function daLoja(L) { S.cfg = junta(padrao(), { ...clone(L), onb: true, cats: L.cats || [] }); S.cfg.pk = Object.fromEntries(Object.entries(L.fp || {}).map(([k, n]) => [k, [n, 0]])); S.cfg.mesas = { on: !!L.mesas?.on, n: L.mesas?.n || 10 }; S.itens = L.itens || []; S.banners = []; S.cupons = []; }
 async function carrega() {
@@ -58,6 +61,9 @@ function partida() {
   if (!S.cfg.onb && !EQ && !jaVi && !DEMO) { jaVi = true; B.convites().then((cv) => { if (cv.length) { solta.forEach((f) => f()); solta = []; pronto = {}; return entraEquipe(cv[0]); } }).catch((e) => console.error(e)); }
   const h = location.hash.slice(1); if (TELAS[h] && pode(h)) ver = h; redesenha(true); if (restrito()) return; if (S.slug && ativo()) { publica(6000); setTimeout(() => baixas().catch((e) => console.error(e)), 1500); } vejaServico(); ligaPush().catch(() => {}); if (S.cfg.onb && ativo()) { setTimeout(() => colhe().catch((e) => console.error(e)), 3000); }
 }
+/* o painel costuma ficar aberto por dias: relê a assinatura, para não publicar a loja com a data antiga depois de uma renovação */
+let asEm = Date.now();
+async function veAssina(folga = 6e5) { if (DEMO || restrito() || !AS || Date.now() - asEm < folga) return; asEm = Date.now(); const n = await B.assinatura().catch(() => null); if (!n) return; const era = ativo(); AS = n; if (era !== ativo()) { redesenha(true); if (ativo()) publica(); } }
 const ativo = () => DEMO || U?.admin || (AS && !AS.bloq && AS.ate > Date.now());
 const diasRest = () => Math.max(0, Math.ceil((AS.ate - Date.now()) / 864e5));
 const telaTeste = () => { $('#app').innerHTML = `<div class="centro">${marca(72)}<h1>Teste grátis por <em>${TESTE_DIAS} dias</em></h1><p class="sub" style="max-width:36ch">Você usa tudo, sem cartão. Depois, escolhe se quer assinar.</p><p class="nota" style="max-width:40ch">Vai trabalhar em uma loja que já usa o Pedido Fácil? Peça para o dono liberar o e-mail <b>${esc(U.email)}</b> e entre de novo.</p><label style="display:flex;gap:10px;align-items:center;text-align:left"><input type="checkbox" id="aceite"><span>Li e aceito os <a href="/termos.html" target="_blank">Termos de Uso</a> e a <a href="/privacidade.html" target="_blank">Política de Privacidade</a></span></label><button class="btn" data-a="teste">Começar teste grátis</button><button class="btn sec p" data-a="sair">Sair</button></div>`; };
@@ -90,7 +96,7 @@ async function montaLoja() { // só o que o cliente pode ver: custo e receita nu
     banners: S.banners.filter((b) => b.on !== false).sort((a, b) => (a.ord || 0) - (b.ord || 0)).map((b) => ({ id: b.id, titulo: b.titulo, texto: b.texto || '', foto: b.foto || 0, link: b.link || '', de: b.de || '', ate: b.ate || '' })),
     cupons: await Promise.all(S.cupons.filter((k) => k.on !== false).map(async (k) => ({ id: k.id, h: await hash(S.slug + '|' + norm(k.codigo)), tipo: k.tipo, v: +k.v || 0, min: +k.min || 0, ate: k.ate || '' }))) };
 }
-function publica(ms = 900) { if (ver === 'aparencia') mandaPrevia(); clearTimeout(tPub); if (!S.slug || !ativo() || restrito()) return; tPub = setTimeout(() => { tPub = 0; if (tudo()) tenta(async () => B.publicar(S.slug, await montaLoja())); }, ms); }
+function publica(ms = 900) { if (ver === 'aparencia') mandaPrevia(); clearTimeout(tPub); if (!S.slug || !ativo() || restrito()) return; tPub = setTimeout(async () => { tPub = 0; await veAssina(); if (tudo() && ativo() && S.slug) tenta(async () => B.publicar(S.slug, await montaLoja())); }, ms); }
 addEventListener('pagehide', () => { if (tPub) { clearTimeout(tPub); montaLoja().then((l) => B.publicar(S.slug, l)).catch(() => {}); } });
 
 /* ---------- contas ---------- */
@@ -596,7 +602,7 @@ const AC = {
   pausa: () => { S.cfg.pausada = !S.cfg.pausada; salvaCfg(); publica(0); redesenha(); aviso(S.cfg.pausada ? 'Loja pausada. Ninguém consegue pedir agora.' : 'Loja aberta nos seus horários.'); },
   ksw: (k) => { poe(S.cfg, k, !pega(S.cfg, k)); salvaCfg(); redesenha(true); }, kset: (v, b) => { poe(S.cfg, b.dataset.k2, v); if (b.dataset.k2 === 'entrega.modo') { salvaCfg(); return redesenha(true); } tema(S.cfg); salvaCfg(); redesenha(); },
   copialink: () => copiar(link(), 'Link copiado'), enviolink: () => navigator.share ? navigator.share({ title: S.cfg.nome, text: 'Veja o cardápio e faça seu pedido:', url: link() }).catch(() => {}) : open(wa('', '').replace('55', '') + '?text=' + encodeURIComponent('Veja o cardápio e faça seu pedido: ' + link()), '_blank', 'noopener'),
-  qr: () => imprimir(`<h1>${esc(S.cfg.nome)}</h1><p>Aponte a câmera e faça seu pedido</p><div class="qrp">${qrSvg(link(), 6)}</div><p>${esc(link().replace(/^https?:\/\//, ''))}</p>`, 'cartaz'), slug: () => abre('slug', { s: S.slug }),
+  qr: () => imprimir(`<h1>${esc(S.cfg.nome)}</h1><p>Aponte a câmera e faça seu pedido</p><div class="qrp">${qrSvg(link(), 6)}</div><p>${esc(link().replace(/^https?:\/\//, ''))}</p>`, 'cartaz'), slug: () => EQ ? aviso('Só o dono da loja troca o endereço.', 3500) : abre('slug', { s: S.slug }),
   abaped: (i) => { aba.ped = i; redesenha(true); }, avanca: (i) => { const p = S.pedidos.find((x) => x.id === i); if (p) avanca(p); }, 'avanca-g': async (i) => { const p = S.pedidos.find((x) => x.id === i); fecha(); await avanca(p); },
   'ver-ped': (i) => { const p = S.pedidos.find((x) => x.id === i); if (p) abre('ped', p); }, hist: () => tenta(async () => { aviso('Buscando pedidos…', 900); await buscaHist(ymd(diaMais(-60))); abre('hist', {}); }), imprime: (i) => imprimir(comanda(S.pedidos.find((x) => x.id === i))),
   cancela: async (i) => { const p = S.pedidos.find((x) => x.id === i); if (!confirm(`Cancelar o pedido de ${p.nome}?${p.st === 'novo' ? '' : ' Os produtos prontos voltam ao estoque; os ingredientes já usados, não.'} ${p.pago ? `O cliente já pagou ${brl(p.pago)}: devolva pelo app da sua empresa de pagamento.` : car(p) ? '' : `Se o ${caiu(p)} já caiu, devolva o dinheiro ao cliente.`}`)) return; if (await tenta(async () => { await B.mudarPedido(p, { st: 'cancelado' }); return true; })) { if (vendido(p) && !p.sembaixa && !restrito()) { const g = unidades([p]); for (const k in g) if (S.itens.find((x) => x.id === k)?.receita) delete g[k]; await tenta(() => mexe('volta', {}, g)); } fecha(); aviso('Pedido cancelado'); } },
@@ -671,7 +677,7 @@ function eventos() {
   addEventListener('message', (e) => { if (e.origin === location.origin && e.data?.tipo === 'pf-pronta') mandaPrevia(); });
   addEventListener('pointerdown', () => { try { som = som || new AudioContext(); som.resume(); } catch { /* sem som */ } }, { once: true });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => S.cfg && tema(S.cfg));
-  setInterval(() => { if (acesso().insiste && U && pronto.pedidos && S.ab.some((p) => p.st === 'novo')) toca(); if (U && soltaDia && diaOuv !== hoje()) { S.hp = [...S.hp, ...S.hh]; S.hh = []; ouveDia(); } if (S.cfg && tudo() && U && $('#lat')) lateral(); }, 6e4);
+  setInterval(() => { if (acesso().insiste && U && pronto.pedidos && S.ab.some((p) => p.st === 'novo')) toca(); if (U && soltaDia && diaOuv !== hoje()) { S.hp = [...S.hp, ...S.hh]; S.hh = []; ouveDia(); } if (S.cfg && tudo() && U && $('#lat')) { lateral(); veAssina(ativo() ? 216e5 : 6e5); if (restrito() && !document.hidden) revejaLoja(); } }, 6e4);
 }
 async function arquivo(t) {
   const f = t.files[0], k = t.dataset.arq; if (!f) return;
