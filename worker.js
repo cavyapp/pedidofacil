@@ -158,7 +158,7 @@ export default {
       const ft = url.pathname[1] === 'f', v = (url.searchParams.get('v') || '0').replace(/\D/g, '').slice(0, 16), r = await fetch(`https://firestore.googleapis.com/v1/projects/${env.PROJETO}/databases/(default)/documents/${ft ? 'fotos/' + pub[1].replace('/', '/p/') : 'lojas/' + pub[1]}?fields=fields&prettyPrint=false${ft ? '&quotaUser=v' + v : ''}`, { cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': ft ? 2592000 : 60, 404: 10, '500-599': 0 } } });
       return new Response(r.body, { status: r.status, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': env.SITE, Vary: 'Origin', 'Access-Control-Expose-Headers': 'X-Copia', 'X-Copia': r.headers.get('cf-cache-status') || '', 'Cache-Control': !r.ok ? 'no-store' : ft ? 'public, max-age=31536000, immutable' : 'public, max-age=30' } });
     }
-    if (req.method !== 'POST') return resp({ ok: true, pagamento: !!(env.MP_TOKEN && env.FIREBASE_SA), copia: !!env.FIREBASE_SA, mploja: !!(env.MP_ID && env.MP_SECRET && env.FIREBASE_SA) });
+    if (req.method !== 'POST') return resp({ ok: true, v: 16, pagamento: !!(env.MP_TOKEN && env.FIREBASE_SA), copia: !!env.FIREBASE_SA, mploja: !!(env.MP_ID && env.MP_SECRET && env.FIREBASE_SA) });
     const corpo = async () => { const b = await req.json().catch(() => ({})); return [b, await quemE(b.idToken, env.PROJETO).catch(() => null)]; };
     try {
       if (url.pathname === '/checkout') {
