@@ -16,10 +16,11 @@ export const SERVICO_URL = 'https://pedidofacil-pay.cavy-suporte.workers.dev';
 
 // O que aparece na tela de planos. O valor cobrado de verdade é o do worker.js: mude nos dois.
 export const PLANOS = [
-  { k: 'ass', n: 'Mensal, renova sozinho', v: 99.9, t: 'por mês', d: 'No cartão. Cancele quando quiser pelo Mercado Pago.' },
-  { k: 'm1', n: '1 mês, sem renovar', v: 99.9, t: 'pagamento único', d: 'Pix ou cartão em 1x. Pague de novo só se quiser continuar.' }
+  { k: 'ass', n: 'Cartão, renova sozinho', v: 99.9, t: 'por mês', d: 'Cancele quando quiser pelo Mercado Pago.' },
+  { k: 'm1c', n: 'Cartão, 1 mês', v: 99.9, t: 'uma vez', d: 'Em 1x. Não renova sozinho.' },
+  { k: 'm1', n: 'Pix, 1 mês', v: 99.9, t: 'uma vez', d: 'Não renova sozinho.' }
 ];
 
 export const ADMIN_EMAIL = 'cavy.suporte@gmail.com';
 export const TESTE_DIAS = 30;   // se mudar aqui, mude também em firestore.rules
-export const VERSAO = '23';     // igual ao version.json; suba os dois a cada publicação
+export const VERSAO = '24';     // igual ao version.json; suba os dois a cada publicação
