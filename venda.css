@@ -25,3 +25,4 @@ html{scroll-behavior:smooth}
 
 /* ocupa a tela inteira, do celular ao monitor grande */
 @media(min-width:1000px){.v-l{max-width:none;padding:0 clamp(24px,4.5vw,84px)}}@media(min-width:1500px){.venda{zoom:1.12}}@media(min-width:1750px){.venda{zoom:1.24}}@media(min-width:2100px){.venda{zoom:1.45}}@media(min-width:2500px){.venda{zoom:1.7}}
+.v-planos.um{grid-template-columns:minmax(0,520px)}
