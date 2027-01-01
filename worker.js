@@ -142,7 +142,7 @@ async function edita(env, u, b) {
 }
 
 /* ---------- cópia de segurança ---------- */
-const diaBR = (ms = Date.now()) => new Date(ms - 108e5).toISOString().slice(0, 10), GUARDA = 35 * 86400;
+const diaBR = (ms = Date.now()) => new Date(ms - 108e5).toISOString().slice(0, 10), GUARDA = 35 * 86400, GUARDA_V = 90 * 86400;
 const consulta = (col, todos, x = {}) => ({ structuredQuery: { from: [{ collectionId: col, allDescendants: todos }], ...x } });
 async function guarda(env, chave, r, ttl) { if (!r.ok) throw new Error(`${chave} ${r.status}`); await env.KV.put(chave, r.body, ttl ? { expirationTtl: ttl } : undefined); }
 // a resposta do banco vai direto para o KV, sem abrir: quase não gasta processador
@@ -150,12 +150,14 @@ export async function copia(env) {
   const dia = diaBR(), erros = [], faz = async (n, f) => { try { await f(); } catch (e) { erros.push(n + ': ' + e.message); } }; let ids = [];
   await faz('contas', async () => { const r = await pede(env, ':runQuery', consulta('users', false, { select: { fields: [{ fieldPath: '__name__' }] } })); if (!r.ok) throw new Error(r.status); ids = (await r.json()).map((x) => x.document?.name.split('/').pop()).filter(Boolean); });
   for (const [c, todos] of [['users', false], ['assin', false], ['lojas', false], ['equipe', false], ['pagamentos', false], ['dados', true], ['pedidos', true]]) await faz(c, async () => guarda(env, `b/${dia}/${c}`, await pede(env, ':runQuery', consulta(c, todos)), GUARDA));
-  // vendas encerradas ficam guardadas para sempre, um arquivo por dia
+  // vendas encerradas: um arquivo por dia, por 90 dias. As vendas continuam no banco; isto é só a cópia
   const raiz = `projects/${env.PROJETO}/databases/(default)/documents`;
-  if (ids.length) for (const v of [1, 2]) { const d = diaBR(Date.now() - v * 864e5); await faz('vendas ' + d, async () => guarda(env, 'b/vendas/' + d, await pede(env, ':batchGet', { documents: ids.map((u) => `${raiz}/users/${u}/hist/${d}`) }))); }
+  if (ids.length) for (const v of [1, 2]) { const d = diaBR(Date.now() - v * 864e5); await faz('vendas ' + d, async () => guarda(env, 'b/vendas/' + d, await pede(env, ':batchGet', { documents: ids.map((u) => `${raiz}/users/${u}/hist/${d}`) }), GUARDA_V)); }
+  // cópias antigas que ainda não tinham prazo ganham um, algumas por noite
+  await faz('prazo', async () => { for (const p of ['b/vendas/', 'b/fotos/']) for (const k of (await env.KV.list({ prefix: p })).keys.filter((x) => !x.expiration).slice(0, 10)) { const v = await env.KV.get(k.name, 'arrayBuffer'); if (v) await env.KV.put(k.name, v, { expirationTtl: p === 'b/fotos/' ? GUARDA : GUARDA_V }); } });
   // fotos: cada conta uma vez por semana, com as duas últimas versões
   const sem = Math.floor(Date.now() / 864e5), vez = ids.filter((_, i) => i % 7 === sem % 7).slice(0, 25);
-  for (const u of vez) await faz('fotos', async () => guarda(env, `b/fotos/${u}/${Math.floor(sem / 7) % 2}`, await pede(env, `/fotos/${u}:runQuery`, consulta('p', false))));
+  for (const u of vez) await faz('fotos', async () => guarda(env, `b/fotos/${u}/${Math.floor(sem / 7) % 2}`, await pede(env, `/fotos/${u}:runQuery`, consulta('p', false)), GUARDA));
   const s = { dia, em: Date.now(), contas: ids.length, fotos: vez.length, erros }; await env.KV.put('b/ultimo', JSON.stringify(s)); if (erros.length) console.error('cópia', erros.join('; ')); return s;
 }
 
@@ -184,7 +186,7 @@ export default {
       const ft = url.pathname[1] === 'f', v = (url.searchParams.get('v') || '0').replace(/\D/g, '').slice(0, 16), r = await fetch(`https://firestore.googleapis.com/v1/projects/${env.PROJETO}/databases/(default)/documents/${ft ? 'fotos/' + pub[1].replace('/', '/p/') : 'lojas/' + pub[1]}?fields=fields&prettyPrint=false${ft ? '&quotaUser=v' + v : ''}`, { cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': ft ? 2592000 : 60, 404: 10, '500-599': 0 } } });
       return new Response(r.body, { status: r.status, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': env.SITE, Vary: 'Origin', 'Access-Control-Expose-Headers': 'X-Copia', 'X-Copia': r.headers.get('cf-cache-status') || '', 'Cache-Control': !r.ok ? 'no-store' : ft ? 'public, max-age=31536000, immutable' : 'public, max-age=30' } });
     }
-    if (req.method !== 'POST') return resp({ ok: true, v: 24, pagamento: !!(env.MP_TOKEN && env.FIREBASE_SA), copia: !!env.FIREBASE_SA, mploja: !!(env.MP_ID && env.MP_SECRET && env.FIREBASE_SA) });
+    if (req.method !== 'POST') return resp({ ok: true, v: 25, pagamento: !!(env.MP_TOKEN && env.FIREBASE_SA), copia: !!env.FIREBASE_SA, mploja: !!(env.MP_ID && env.MP_SECRET && env.FIREBASE_SA) });
     const corpo = async () => { const b = await req.json().catch(() => ({})); return [b, await quemE(b.idToken, env.PROJETO).catch(() => null)]; };
     try {
       if (url.pathname === '/checkout') {
@@ -196,6 +198,8 @@ export default {
         return resp({ url: await link(['digital_currency'], ['consumer_credits']).catch((e) => { console.error('crédito não excluído', e.message); return link([], []); }) });
       }
       if (url.pathname === '/conferir') { const [, u] = await corpo(); if (!u) return resp({ erro: 'login' }, 401); for (const p in PLANOS) await procura(env, 'external_reference=' + encodeURIComponent(`pf|${u.uid}|${p}`)); return resp({ ok: true }); }
+      // parte do serviço ao excluir a conta: aparelhos avisados, ligação com a empresa de pagamento e cópias das fotos
+      if (url.pathname === '/excluir') { const [b, u] = await corpo(); if (!u) return resp({ erro: 'login' }, 401); if (b.confirma !== 'APAGAR') return resp({ erro: 'confirmação' }, 400); await Promise.all(['p/' + u.uid, 'conta/' + u.uid, ...(await env.KV.list({ prefix: `b/fotos/${u.uid}/` })).keys.map((k) => k.name)].map((k) => env.KV.delete(k))); return resp({ ok: true }); }
       if (url.pathname === '/editar') { const [b, u] = await corpo(); if (!u) return resp({ erro: 'login' }, 401); if (!env.FIREBASE_SA) return resp({ erro: 'O serviço ainda não foi ligado.' }, 400); const [erro, s, total] = await edita(env, u, b); return erro ? resp({ erro }, s) : resp({ ok: true, total }); }
       if (url.pathname.startsWith('/loja/')) {
         const [b, u] = await corpo(), a = url.pathname.slice(6); if (!u) return resp({ erro: 'login' }, 401); if (!env.FIREBASE_SA) return resp({ erro: 'O serviço ainda não foi ligado.' }, 400);
