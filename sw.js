@@ -1,5 +1,5 @@
 /* Abre sem internet e sempre busca a versão nova primeiro. Só cuida dos arquivos do próprio site. */
-const C = 'pf-12', BASE = ['/', '/app.css', '/app.js', '/abre.js', '/painel.js', '/venda.js', '/venda.css', '/loja.js', '/dados.js', '/util.js', '/calculo.js', '/config.js', '/qr.js', '/lugar.js', '/icon-192.png'];
+const C = 'pf-13', BASE = ['/', '/app.css', '/app.js', '/abre.js', '/painel.js', '/venda.js', '/venda.css', '/loja.js', '/dados.js', '/util.js', '/calculo.js', '/config.js', '/qr.js', '/lugar.js', '/icon-192.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(C).then((c) => c.addAll(BASE)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x.startsWith('pf-') && x !== C).map((x) => caches.delete(x)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {
