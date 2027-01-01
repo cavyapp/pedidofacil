@@ -8,9 +8,10 @@
    Toda madrugada: confere pagamentos e guarda uma cópia do banco no KV. */
 export const PLANOS = {
   ass: { n: 'Pedido Fácil, assinatura mensal', v: 99.9, meses: 1, renova: true },
-  m1: { n: 'Pedido Fácil, 1 mês', v: 99.9, meses: 1 },
-  m3: { n: 'Pedido Fácil, 3 meses', v: 266.9, meses: 3 },
-  m12: { n: 'Pedido Fácil, 12 meses', v: 999.9, meses: 12 }
+  m1: { n: 'Pedido Fácil, 1 mês', v: 99.9, meses: 1, vezes: 1 },
+  m3: { n: 'Pedido Fácil, 3 meses', v: 266.9, meses: 3, vezes: 1 },
+  m12: { n: 'Pedido Fácil, 12 meses no Pix', v: 999.9, meses: 12, vezes: 1, sem: ['credit_card', 'debit_card', 'prepaid_card', 'ticket', 'atm'] },
+  m12c: { n: 'Pedido Fácil, 12 meses no cartão', v: 1078.8, meses: 12, vezes: 12, sem: ['bank_transfer', 'debit_card', 'prepaid_card', 'ticket', 'atm'] } // 12x de 89,90; o sem juros é ligado na conta do Mercado Pago
 };
 const ADMIN = 'cavy.suporte@gmail.com';
 const enc = new TextEncoder(), b64u = (b) => btoa(typeof b === 'string' ? b : String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -157,14 +158,14 @@ export default {
       const ft = url.pathname[1] === 'f', v = (url.searchParams.get('v') || '0').replace(/\D/g, '').slice(0, 16), r = await fetch(`https://firestore.googleapis.com/v1/projects/${env.PROJETO}/databases/(default)/documents/${ft ? 'fotos/' + pub[1].replace('/', '/p/') : 'lojas/' + pub[1]}?fields=fields&prettyPrint=false${ft ? '&quotaUser=v' + v : ''}`, { cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': ft ? 2592000 : 60, 404: 10, '500-599': 0 } } });
       return new Response(r.body, { status: r.status, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': env.SITE, Vary: 'Origin', 'Access-Control-Expose-Headers': 'X-Copia', 'X-Copia': r.headers.get('cf-cache-status') || '', 'Cache-Control': !r.ok ? 'no-store' : ft ? 'public, max-age=31536000, immutable' : 'public, max-age=30' } });
     }
-    if (req.method !== 'POST') return resp({ ok: true, pagamento: !!(env.MP_TOKEN && env.FIREBASE_SA), copia: !!env.FIREBASE_SA, mploja: !!(env.MP_ID && env.MP_SECRET && env.FIREBASE_SA) });
+    if (req.method !== 'POST') return resp({ ok: true, v: 16, pagamento: !!(env.MP_TOKEN && env.FIREBASE_SA), copia: !!env.FIREBASE_SA, mploja: !!(env.MP_ID && env.MP_SECRET && env.FIREBASE_SA) });
     const corpo = async () => { const b = await req.json().catch(() => ({})); return [b, await quemE(b.idToken, env.PROJETO).catch(() => null)]; };
     try {
       if (url.pathname === '/checkout') {
         const b = await req.json().catch(() => ({})), u = await quemE(b.idToken, env.PROJETO).catch(() => null), P = Object.hasOwn(PLANOS, b.plano) && PLANOS[b.plano]; if (!u) return resp({ erro: 'login' }, 401); if (!P) return resp({ erro: 'plano' }, 400);
         const ref = `pf|${u.uid}|${b.plano}`, volta = env.SITE + '/#conta';
         if (P.renova) return resp({ url: (await mp(env, '/preapproval', { reason: P.n, external_reference: ref, payer_email: u.email, back_url: volta, status: 'pending', auto_recurring: { frequency: 1, frequency_type: 'months', transaction_amount: P.v, currency_id: 'BRL' } }, crypto.randomUUID())).init_point });
-        return resp({ url: (await mp(env, '/checkout/preferences', { items: [{ id: b.plano, title: P.n, quantity: 1, unit_price: P.v, currency_id: 'BRL' }], payer: { email: u.email }, external_reference: ref, notification_url: url.origin + '/webhook?source_news=webhooks', back_urls: { success: volta, pending: volta, failure: volta }, auto_return: 'approved', statement_descriptor: 'PEDIDOFACIL' }, crypto.randomUUID())).init_point });
+        return resp({ url: (await mp(env, '/checkout/preferences', { items: [{ id: b.plano, title: P.n, quantity: 1, unit_price: P.v, currency_id: 'BRL' }], payer: { email: u.email }, payment_methods: { installments: P.vezes, excluded_payment_types: (P.sem || []).map((id) => ({ id })) }, external_reference: ref, notification_url: url.origin + '/webhook?source_news=webhooks', back_urls: { success: volta, pending: volta, failure: volta }, auto_return: 'approved', statement_descriptor: 'PEDIDOFACIL' }, crypto.randomUUID())).init_point });
       }
       if (url.pathname === '/conferir') { const [, u] = await corpo(); if (!u) return resp({ erro: 'login' }, 401); for (const p in PLANOS) await procura(env, 'external_reference=' + encodeURIComponent(`pf|${u.uid}|${p}`)); return resp({ ok: true }); }
       if (url.pathname.startsWith('/loja/')) {
