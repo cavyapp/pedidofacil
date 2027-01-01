@@ -165,6 +165,7 @@ const tit = (h, acs = '') => `<div class="tit"><h1>${h}</h1>${acs ? `<div class=
 const abas = (l, on, a = 'ir') => `<nav class="abas ${a === 'ir' ? 'sopc' : ''}" aria-label="Seções">${l.map(([k, n]) => `<button data-a="${a}" data-i="${k}" class="${k === on ? 'on' : ''}" ${k === on ? 'aria-current="page"' : ''}>${n}</button>`).join('')}</nav>`;
 const abCustos = () => abas([['estoque', 'Estoque'], ['insumos', 'Insumos'], ['receitas', 'Receitas'], ['precos', 'Preços'], ['perdas', 'Perdas'], ['fixos', 'Operacionais'], ['relatorio', 'Relatório']], ver);
 const abVender = () => abas([['cardapio', 'Itens'], ['divulgar', 'Banners e cupons'], ['ideias', 'Ideias']], ver);
+const voltaTopo = () => { scrollTo(0, 0); const p = $('.painel'); if (p) p.scrollTop = 0; };
 // o menu de abas não volta para o começo: fica onde estava e, ao trocar, leva a aba escolhida para o meio
 let abPos = [], abQual = '';
 const guardaAbas = () => { const l = [...$$('#pag .abas')]; if (l.length) abPos = l.map((n) => n.scrollLeft); };
@@ -189,7 +190,7 @@ function lateral() {
   $('#mt').innerHTML = `${logo(38)}<b>${esc(S.cfg.nome)}</b><button class="ib" data-a="clarear" aria-label="${noEscuro() ? 'Usar tema claro' : 'Usar tema escuro'}">${ic(noEscuro() ? 'sol' : 'lua')}</button>${restrito() ? '' : sw(!S.cfg.pausada, S.cfg.pausada ? 'Loja pausada' : 'Loja aberta', 'pausa')}`;
   const g = restrito() && ['montar', 'loja'].includes(ver) ? ver : GRUPO[ver] || 'mais'; $('#bar').innerHTML = (restrito() ? [['montar', 'Montar', 'mais', 'montar'], ['pedidos', 'Pedidos', 'sacola'], ...(EQ.papel === 'loja' ? [['loja', 'Link', 'link', 'loja']] : []), ['mais', 'Mais', 'pontos']] : [['hoje', 'Hoje', 'casa'], ['pedidos', 'Pedidos', 'sacola'], ['cardapio', 'Cardápio', 'menu'], ['insumos', 'Custos', 'pct', 'custos'], ['mais', 'Mais', 'pontos']]).map(([k, n, i, gg]) => `<button data-a="ir" data-i="${k}" class="${(gg || k) === g ? 'on' : ''}" ${(gg || k) === g ? 'aria-current="page"' : ''}>${ic(i, 23)}${n}${k === 'pedidos' ? nb() : ''}</button>`).join('');
 }
-function ir(v) { if (!pode(v)) return; ver = v; if (v === 'montar' && restrito()) B.loja(S.slug, 6e4).then((L) => { if (L) { S.itens = L.itens; if (ver === 'montar') redesenha(); } }).catch(() => {}); q = ''; try { history.pushState({ v }, '', '#' + v); } catch { /* segue sem histórico */ } redesenha(true); scrollTo(0, 0); $('#pag')?.focus({ preventScroll: true }); }
+function ir(v) { if (!pode(v)) return; ver = v; if (v === 'montar' && restrito()) B.loja(S.slug, 6e4).then((L) => { if (L) { S.itens = L.itens; if (ver === 'montar') redesenha(); } }).catch(() => {}); q = ''; try { history.pushState({ v }, '', '#' + v); } catch { /* segue sem histórico */ } redesenha(true); voltaTopo(); $('#pag')?.focus({ preventScroll: true }); }
 const foto = (o) => `<span class="foto" data-foto="${esc(o.id)}" data-v="${+o.foto || 0}">${F[o.id] ? `<img src="${imgOk(F[o.id])}" alt="">` : ''}</span>`;
 async function puxaFotos() { for (const e of $$('[data-foto]')) { const i = e.dataset.foto, v = +e.dataset.v; if (!v || e.firstChild) continue; try { await fotoDe(i); } catch { continue; } if (F[i] && !e.firstChild) e.innerHTML = `<img src="${F[i]}" alt="">`; } }
 
@@ -312,7 +313,7 @@ async function mtEnvia(b) {
   const p = { id: pid, uid: casaUid(), slug: S.slug, cod: pid.slice(0, 4).toUpperCase(), st: 'novo', nome, tel: '', tipo: bal ? 'retirada' : 'mesa', ...(bal ? {} : { mesa: MT.mesa }), aten, pag: 'caixa', bairro: '', bairroId: '', end: '', obs: MT.obs.trim(), itens: clone(MT.l), sub: t.sub, taxa: 0, desc: 0, cupom: '', para: '', total: t.total };
   b.disabled = true; if (!(await tenta(async () => { await B.pedir({ uid: casaUid() }, p); return true; }))) { if (b.isConnected) b.disabled = false; return; }
   if (SERVICO_URL && !DEMO) fetch(SERVICO_URL + '/novo', { method: 'POST', body: JSON.stringify({ id: pid }) }).catch(() => {}); try { localStorage.setItem('pf-aten', aten); } catch { /* sem memória */ }
-  const onde2 = bal ? 'Balcão' : 'Mesa ' + MT.mesa; Object.assign(MT, { mesa: '', cli: '', obs: '', l: [] }); q = ''; redesenha(true); scrollTo(0, 0); aviso(`Pedido enviado: ${onde2}, ${brl(t.total)}`, 3500);
+  const onde2 = bal ? 'Balcão' : 'Mesa ' + MT.mesa; Object.assign(MT, { mesa: '', cli: '', obs: '', l: [] }); q = ''; redesenha(true); voltaTopo(); aviso(`Pedido enviado: ${onde2}, ${brl(t.total)}`, 3500);
 }
 
 /* ---------- telas: vender ---------- */
