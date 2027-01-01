@@ -1,6 +1,7 @@
 name = "pedidofacil-pay"
 main = "worker.js"
 compatibility_date = "2026-12-15"
+keep_vars = true   # não apaga o que foi configurado direto no painel do Cloudflare
 
 [vars]
 SITE = "https://pedidofacil.cavyapp.com.br"
